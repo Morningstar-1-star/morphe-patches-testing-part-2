@@ -83,17 +83,28 @@ jobs:
             patches/build/libs/venom-patches.mpp
             patches-bundle.json
 
-      # Publish patches-bundle.json to dedicated 'bundle' branch instead of 'main'
-      # so main stays conflict-free for GitHub Desktop & upstream Morphe syncs.
-      - name: Publish patches-bundle.json to bundle branch
+      # Publish patches-bundle.json to dedicated 'bundle' branch AND main [skip ci]
+      # so Morphe Manager works whether pointed at Releases, 'bundle', or 'main'.
+      - name: Publish patches-bundle.json to bundle branch and main
         run: |
           BUNDLE_DIR=$(mktemp -d)
           cp patches-bundle.json "$BUNDLE_DIR/patches-bundle.json"
-          cd "$BUNDLE_DIR"
-          git init -b bundle
+          (
+            cd "$BUNDLE_DIR"
+            git init -b bundle
+            git config user.name "github-actions[bot]"
+            git config user.email "github-actions[bot]@users.noreply.github.com"
+            git add patches-bundle.json
+            git commit -m "chore: update patches-bundle.json (${{ steps.meta.outputs.tag }})"
+            git remote add origin "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git"
+            git push --force origin bundle
+          )
+
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
           git add patches-bundle.json
-          git commit -m "chore: update patches-bundle.json (${{ steps.meta.outputs.tag }})"
-          git remote add origin "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git"
-          git push --force origin bundle
+          if ! git diff --staged --quiet; then
+            git commit -m "chore: update patches-bundle.json (${{ steps.meta.outputs.tag }}) [skip ci]"
+            git pull --rebase --autostash origin main
+            git push origin HEAD:main
+          fi
