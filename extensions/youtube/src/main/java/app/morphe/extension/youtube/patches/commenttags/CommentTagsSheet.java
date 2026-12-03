@@ -163,14 +163,14 @@ public final class CommentTagsSheet {
         if (currentPanelFilter != null && !currentPanelFilter.isEmpty()) {
             TextView clearPanelBtn = createPill(str("morphe_comment_search_clear"), false);
             clearPanelBtn.setOnClickListener(v -> {
-                dialog.dismiss();
+                dismissSheet();
                 onApplyPanelFilter.accept("");
             });
             headerRow.addView(clearPanelBtn, marginRight(Dim.dp(6)));
         }
 
         TextView closeBtn = createPill("✕", false);
-        closeBtn.setOnClickListener(v -> dialog.dismiss());
+        closeBtn.setOnClickListener(v -> dismissSheet());
         headerRow.addView(closeBtn);
         mainLayout.addView(headerRow);
 
@@ -217,7 +217,7 @@ public final class CommentTagsSheet {
         applyPanelBtn.setVisibility(View.GONE);
         applyPanelBtn.setOnClickListener(v -> {
             String target = buildPanelFilterQuery();
-            dialog.dismiss();
+            dismissSheet();
             onApplyPanelFilter.accept(target);
         });
         LinearLayout.LayoutParams applyLp = new LinearLayout.LayoutParams(
@@ -275,6 +275,12 @@ public final class CommentTagsSheet {
         rebuildQuickChips();
         rebuildWordChips();
         applyFilter();
+    }
+
+    private void dismissSheet() {
+        if (dialog.isShowing()) {
+            dialog.dismiss();
+        }
     }
 
     private void rebuildQuickChips() {
