@@ -79,7 +79,8 @@ public final class PlaylistRoutes {
     ).compile();
 
     private static final String PLAYLIST_SEARCH_VIDEO_FIELDS =
-            "contents.playlistVideoRenderer(videoId,title,thumbnail,lengthText,shortBylineText.runs.text,videoInfo)"
+            "contents.playlistVideoRenderer(videoId,title,thumbnail,lengthText,"
+                    + "shortBylineText.runs(text,navigationEndpoint.browseEndpoint.browseId),videoInfo)"
                     + ",continuations";
     private static final String PLAYLIST_SEARCH_VIDEO_LIST_FIELDS =
             "playlistVideoListRenderer(" + PLAYLIST_SEARCH_VIDEO_FIELDS + ")";

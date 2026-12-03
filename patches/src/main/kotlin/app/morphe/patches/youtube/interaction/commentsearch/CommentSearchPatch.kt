@@ -54,7 +54,8 @@ val commentSearchPatch = patch(
                         "drawable",
                         "morphe_comment_search_button.xml",
                         "morphe_comment_search_button_active.xml",
-                        "morphe_comment_search_button_idle.xml"
+                        "morphe_comment_search_button_idle.xml",
+                        "morphe_comment_tags_button.xml"
                     )
                 )
             }
@@ -65,7 +66,8 @@ val commentSearchPatch = patch(
 
     execute {
         PreferenceScreen.GENERAL.addPreferences(
-            SwitchPreference("morphe_comment_search", summary = true)
+            SwitchPreference("morphe_comment_search", summary = true),
+            SwitchPreference("morphe_comment_tags", summary = true)
         )
 
         addLithoFilter(EXTENSION_FILTER)

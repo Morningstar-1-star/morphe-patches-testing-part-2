@@ -22,6 +22,8 @@ import android.widget.RelativeLayout;
 
 import androidx.annotation.Nullable;
 
+import com.google.protobuf.InvalidProtocolBufferException;
+
 import java.lang.ref.WeakReference;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
@@ -44,18 +46,21 @@ import app.morphe.extension.shared.patches.components.Filter;
 import app.morphe.extension.shared.patches.components.StringFilterGroup;
 import app.morphe.extension.shared.theme.ThemeUtils;
 import app.morphe.extension.shared.ui.Dim;
+import app.morphe.extension.youtube.innertube.ElementTexts.CommentData;
+import app.morphe.extension.youtube.innertube.ElementTexts.Element;
+import app.morphe.extension.youtube.innertube.ElementTexts.ElementModel;
 import app.morphe.extension.youtube.patches.VideoInformation;
+import app.morphe.extension.youtube.patches.commenttags.CommentTagsIndex;
+import app.morphe.extension.youtube.patches.commenttags.CommentTagsSheet;
 import app.morphe.extension.youtube.patches.utils.SearchDialog;
 import app.morphe.extension.youtube.settings.Settings;
 import app.morphe.extension.youtube.shared.EngagementPanel;
+import app.morphe.extension.youtube.shared.ShortsPlayerState;
 
 /**
- * Shows only the comments that contain the searched words.
- * <p>
- * YouTube has no search of comments, so only the comments that are loaded are searched.
- * Comments are filtered when they are loaded, so after a search the comments are reloaded,
- * as when the sort order is changed.
- * As the hidden comments do not fill the list, scrolling loads the next comments sooner.
+ * Shows only the comments that contain the searched words, and passively indexes loaded
+ * comment threads via {@link Element} protobufs so users can browse the most-discussed word tags
+ * without global text-span hooks or header reparenting.
  */
 @SuppressWarnings("unused")
 public final class CommentsSearchFilter extends Filter {
@@ -75,12 +80,10 @@ public final class CommentsSearchFilter extends Filter {
     }
 
     private static final String SEARCH_BUTTON_TAG = "morphe_comment_search_button";
+    private static final String TAGS_BUTTON_TAG = "morphe_comment_tags_button";
 
     /**
-     * Start of the ids of the comments panels of videos, posts and Shorts. Newer app versions use
-     * the first id for videos, and the id of the panel of a post ends with the id of the post.
-     * Other panels with "comment" in their id are not searched, such as the replies of a comment,
-     * which open in a panel of their own.
+     * Start of the ids of the comments panels of videos, posts and Shorts.
      */
     private static final String[] COMMENTS_PANEL_ID_PREFIXES = {
             "comment-item-section",
@@ -92,65 +95,33 @@ public final class CommentsSearchFilter extends Filter {
     private static final int ID_CLOSE_BUTTON =
             ResourceUtils.getIdentifier(ResourceType.ID, "close_button");
 
-    /**
-     * Words and phrases of the search, all of which a comment must contain, or empty if not searching.
-     */
     private static volatile List<String> searchTerms = Collections.emptyList();
     private static volatile String searchText = "";
-    /**
-     * The search applies only to the comments of the video it was made for.
-     */
     private static volatile String searchVideoId = "";
 
     private static final String COMMENT_THREAD_PATH = "comment_thread.eml";
 
-    /**
-     * Shortest text of a buffer that is taken as an id, such as the id of a comment
-     * or the token that loads its replies.
-     */
     private static final int MIN_ID_LENGTH = 24;
     private static final int MAX_IDS_PER_COMMENT = 40;
     private static final int MAX_IDS = 4000;
 
     private static final Pattern SEARCH_TERM_PATTERN = Pattern.compile("\"([^\"]*)\"|(\\S+)");
 
-    /**
-     * The comment of each thread is laid out from its outermost component to its innermost.
-     * Each component has a buffer of its own, and only the buffer of the outermost component
-     * holds the whole comment, such as its author and its text. The comment is shown or hidden
-     * as a whole by the outermost component, and its inner components are never hidden alone.
-     * <p>
-     * Litho lays out on more than one thread, so each thread keeps its own comment.
-     */
     private static final ThreadLocal<CommentDecision> lastComment = new ThreadLocal<>();
+    private static final ThreadLocal<String> lastIndexedCommentPath = new ThreadLocal<>();
 
-    /**
-     * Comments of the ids found in their buffers. The button that shows the replies of a comment
-     * is not inside the comment, and it's found by the ids it shares with its comment,
-     * as it can be laid out apart from its comment, such as when scrolling back to it.
-     */
     private static final Map<String, CommentDecision> commentIds = Collections.synchronizedMap(
             Utils.createSizeRestrictedMap(MAX_IDS));
 
-    /**
-     * Section lists by their list view, to reload the comments of the panel that is searched.
-     */
     private static final Map<View, WeakReference<SectionListAccess>> sectionLists =
             Collections.synchronizedMap(new WeakHashMap<>());
 
-    /**
-     * Marks an id found in comments that are shown and in comments that are hidden,
-     * such as an id of the layout, which tells nothing of the comment.
-     */
     private static final CommentDecision AMBIGUOUS_ID = new CommentDecision("", Collections.emptyList(), false);
 
     private static final class CommentDecision {
         final String path;
         final List<String> terms;
         final boolean hidden;
-        /**
-         * If the replies of the hidden comment, which are laid out after it, are not yet hidden.
-         */
         boolean hideReplies;
 
         CommentDecision(String path, List<String> terms, boolean hidden) {
@@ -161,19 +132,17 @@ public final class CommentsSearchFilter extends Filter {
         }
     }
 
-    /**
-     * The button that shows the replies of a comment is not inside the comment.
-     */
+    private final StringFilterGroup commentThread = new StringFilterGroup(
+            Settings.COMMENT_SEARCH,
+            COMMENT_THREAD_PATH
+    );
+
     private final StringFilterGroup commentReplies = new StringFilterGroup(
             Settings.COMMENT_SEARCH,
             "repl"
     );
 
     public CommentsSearchFilter() {
-        StringFilterGroup commentThread = new StringFilterGroup(
-                Settings.COMMENT_SEARCH,
-                COMMENT_THREAD_PATH
-        );
         addPathCallbacks(commentThread, commentReplies);
     }
 
@@ -187,6 +156,10 @@ public final class CommentsSearchFilter extends Filter {
                               StringFilterGroup matchedGroup,
                               FilterContentType contentType,
                               int contentIndex) {
+        if (matchedGroup == commentThread && buffer.length > 0 && Settings.COMMENT_TAGS.get()) {
+            recordCommentForTags(path, buffer);
+        }
+
         List<String> terms = searchTerms;
         if (terms.isEmpty() || !isSearchForCurrentVideo()) {
             return false;
@@ -208,10 +181,9 @@ public final class CommentsSearchFilter extends Filter {
         }
 
         if (buffer.length == 0) {
-            return false; // Nothing to search, so the comment is left for its inner components.
+            return false;
         }
 
-        // The buffer is not text, but the text of the comment is in it as UTF-8.
         String text = foldCase(new String(buffer, StandardCharsets.UTF_8));
         final boolean hidden = !containsAllTerms(text, terms);
         String commentPath = path.toString();
@@ -222,11 +194,38 @@ public final class CommentsSearchFilter extends Filter {
         return hidden;
     }
 
+    private static void recordCommentForTags(CharSequence path, byte[] buffer) {
+        String lastPath = lastIndexedCommentPath.get();
+        if (lastPath != null && path.length() > lastPath.length() && Utils.startsWith(path, lastPath)) {
+            // Inner component of an already-indexed comment thread.
+            return;
+        }
+
+        try {
+            Element element = Element.parseFrom(buffer);
+            ElementModel model = element.getType().getComponentType().getModel();
+            if (!model.hasCommentModel()) {
+                return;
+            }
+            CommentData comment = model.getCommentModel().getData();
+            String body = comment.getProperties().getContent().getContent();
+            if (body == null || body.isEmpty()) {
+                return;
+            }
+            String author = comment.getAuthor().getDisplayName();
+            lastIndexedCommentPath.set(path.toString());
+            CommentTagsIndex.getInstance().recordComment(resolveCommentScopeId(), author, body);
+        } catch (InvalidProtocolBufferException | IllegalArgumentException ex) {
+            Logger.printDebug(() -> "Could not parse comment proto for tags: " + ex.getMessage());
+        } catch (Exception ex) {
+            Logger.printException(() -> "recordCommentForTags failure", ex);
+        }
+    }
+
     private static boolean isRepliesHidden(CharSequence path, byte[] buffer,
                                            List<String> terms, @Nullable CommentDecision last) {
         CommentDecision comment = findCommentOfReplies(buffer, terms);
         if (comment == null) {
-            // No id is shared with a comment, so the replies are of the comment laid out before them.
             if (last == null || last.terms != terms || !last.hideReplies) {
                 return false;
             }
@@ -241,10 +240,6 @@ public final class CommentsSearchFilter extends Filter {
         return true;
     }
 
-    /**
-     * @return The comment that shares an id with the replies, preferring a shown comment
-     *         so the replies of a shown comment are never hidden, or null if none is found.
-     */
     @Nullable
     private static CommentDecision findCommentOfReplies(byte[] buffer, List<String> terms) {
         CommentDecision hiddenComment = null;
@@ -267,10 +262,9 @@ public final class CommentsSearchFilter extends Filter {
             for (String id : ids) {
                 CommentDecision existing = commentIds.get(id);
                 if (existing == AMBIGUOUS_ID) {
-                    continue; // Stays ambiguous until the search changes.
+                    continue;
                 }
                 if (existing == null || existing.terms != decision.terms
-                        // The same comment, such as when scrolled back to, or a comment of the same result.
                         || existing.hidden == decision.hidden) {
                     commentIds.put(id, decision);
                 } else {
@@ -280,9 +274,6 @@ public final class CommentsSearchFilter extends Filter {
         }
     }
 
-    /**
-     * @return Texts of the buffer that look like ids, such as the id of the comment.
-     */
     private static List<String> findIds(byte[] buffer) {
         List<String> ids = new ArrayList<>();
         int start = -1;
@@ -318,19 +309,12 @@ public final class CommentsSearchFilter extends Filter {
         return true;
     }
 
-    /**
-     * Ignores the case, and the dotted and dotless i of Turkish, whatever the language of the device.
-     * Otherwise, with a Turkish device "IPHONE" is not found when searching "iphone".
-     */
     private static String foldCase(String text) {
         return text.toLowerCase(Locale.ROOT)
-                .replace("̇", "") // Combining dot above, left by lowercasing the dotted capital I.
-                .replace('ı', 'i'); // Dotless small i.
+                .replace("̇", "")
+                .replace('ı', 'i');
     }
 
-    /**
-     * @return Words and quoted phrases of the search, all of which a comment must contain.
-     */
     private static List<String> parseSearch(String text) {
         List<String> terms = new ArrayList<>();
         Matcher matcher = SEARCH_TERM_PATTERN.matcher(foldCase(text));
@@ -338,7 +322,6 @@ public final class CommentsSearchFilter extends Filter {
             String phrase = matcher.group(1);
             String term = phrase != null
                     ? phrase.trim().replaceAll("\\s+", " ")
-                    // An unclosed quote is ignored.
                     : Objects.requireNonNull(matcher.group(2)).replace("\"", "");
             if (!term.isEmpty()) {
                 terms.add(term);
@@ -347,8 +330,20 @@ public final class CommentsSearchFilter extends Filter {
         return terms;
     }
 
+    private static String resolveCommentScopeId() {
+        String panelId = EngagementPanel.getLastOpenedPanelId();
+        if (panelId != null && panelId.startsWith("post-comments-")) {
+            return panelId;
+        }
+        String videoId = VideoInformation.getVideoId();
+        if (videoId != null && !videoId.isEmpty()) {
+            return videoId;
+        }
+        return panelId != null ? "panel:" + panelId : "global";
+    }
+
     private static boolean isSearchForCurrentVideo() {
-        return searchVideoId.equals(VideoInformation.getVideoId());
+        return searchVideoId.equals(resolveCommentScopeId());
     }
 
     private static boolean isSearching() {
@@ -359,8 +354,7 @@ public final class CommentsSearchFilter extends Filter {
         text = text.trim();
         List<String> terms = parseSearch(text);
 
-        // Set the video first, so a filter thread does not apply the terms to another video.
-        searchVideoId = VideoInformation.getVideoId();
+        searchVideoId = resolveCommentScopeId();
         searchText = text;
         searchTerms = Collections.unmodifiableList(terms);
         commentIds.clear();
@@ -386,15 +380,9 @@ public final class CommentsSearchFilter extends Filter {
         }
     }
 
-    /**
-     * Reloads the list of the panel of the search button, as when its sort order is changed,
-     * so the search applies to all of its comments.
-     *
-     * @return If the list is reloaded.
-     */
     @SuppressWarnings("BooleanMethodIsAlwaysInverted")
-    private static boolean reloadPanelList(View searchButton) {
-        SectionListAccess sectionList = findPanelList(searchButton);
+    private static boolean reloadPanelList(View anchorButton) {
+        SectionListAccess sectionList = findPanelList(anchorButton);
         if (sectionList == null) {
             Logger.printDebug(() -> "Panel list not found");
             return false;
@@ -402,9 +390,6 @@ public final class CommentsSearchFilter extends Filter {
         return sectionList.patch_reload();
     }
 
-    /**
-     * @return The shown section list closest to the view, which is the list of the panel of the view.
-     */
     @Nullable
     private static SectionListAccess findPanelList(View view) {
         List<ViewParent> ancestors = new ArrayList<>();
@@ -421,7 +406,6 @@ public final class CommentsSearchFilter extends Filter {
                 if (sectionList == null || !listView.isShown()) {
                     continue;
                 }
-                // The distance to the first ancestor of the view that is also an ancestor of the list.
                 for (ViewParent parent = listView.getParent(); parent != null; parent = parent.getParent()) {
                     final int distance = ancestors.indexOf(parent);
                     if (distance >= 0) {
@@ -440,17 +424,13 @@ public final class CommentsSearchFilter extends Filter {
     /**
      * Injection point.
      * Called on the main thread when the header of an engagement panel is set up.
-     * Panels reuse their header, so the search button is shown or hidden for every panel,
-     * also for the panels with no subheader, such as the comments of Shorts and the description.
-     *
-     * @param panel The layout of the panel, which holds its header.
+     * Non-destructive: inserts buttons directly inside {@code header} without reparenting it.
      */
     public static void onPanelHeaderSetUp(View panel) {
         if (panel == null || !Settings.COMMENT_SEARCH.get() || ID_CLOSE_BUTTON == 0) {
             return;
         }
 
-        // The panel is opened after its header is set up.
         panel.post(() -> {
             try {
                 updateSearchButton(panel);
@@ -458,6 +438,14 @@ public final class CommentsSearchFilter extends Filter {
                 Logger.printException(() -> "updateSearchButton failure", ex);
             }
         });
+    }
+
+    private static boolean isActivePanelComments() {
+        if (Utils.startsWithAny(EngagementPanel.getLastOpenedPanelId(), COMMENTS_PANEL_ID_PREFIXES)) {
+            return true;
+        }
+        return ShortsPlayerState.isOpen()
+                && Utils.startsWithAny(EngagementPanel.getLastOpenedShortsPanelId(), COMMENTS_PANEL_ID_PREFIXES);
     }
 
     private static void updateSearchButton(View panel) {
@@ -475,11 +463,13 @@ public final class CommentsSearchFilter extends Filter {
             }
         }
 
-        final boolean isCommentsPanel = Utils.startsWithAny(EngagementPanel.getLastOpenedPanelId(), COMMENTS_PANEL_ID_PREFIXES);
+        final boolean isCommentsPanel = isActivePanelComments();
         searchButton.setVisibility(isCommentsPanel ? View.VISIBLE : View.GONE);
         if (isCommentsPanel) {
             updateSearchButtonIcon(searchButton);
         }
+
+        updateTagsButton(header, searchButton, isCommentsPanel);
     }
 
     @Nullable
@@ -508,6 +498,7 @@ public final class CommentsSearchFilter extends Filter {
 
         FrameLayout button = new FrameLayout(context);
         button.setTag(SEARCH_BUTTON_TAG);
+        button.setId(View.generateViewId());
         button.setContentDescription(str("morphe_comment_search_dialog_title"));
         button.setClickable(true);
         button.setFocusable(true);
@@ -517,14 +508,103 @@ public final class CommentsSearchFilter extends Filter {
         iconView.setScaleType(ImageView.ScaleType.FIT_CENTER);
         button.addView(iconView, new FrameLayout.LayoutParams(Dim.dp24, Dim.dp24, Gravity.CENTER));
         button.setOnClickListener(view -> showSearchDialog(view.getContext(), view));
+        button.setOnLongClickListener(view -> {
+            if (Settings.COMMENT_TAGS.get()) {
+                openTagsSheet(view.getContext(), view);
+                return true;
+            }
+            return false;
+        });
 
         header.addView(button, Math.max(header.indexOfChild(closeButton), 0), params);
         return button;
     }
 
-    /**
-     * The icon is filled while searching, so it's clear why comments are missing.
-     */
+    private static void updateTagsButton(ViewGroup header, View searchButton, boolean isCommentsPanel) {
+        View tagsButton = header.findViewWithTag(TAGS_BUTTON_TAG);
+        if (!Settings.COMMENT_TAGS.get()) {
+            if (tagsButton != null) {
+                tagsButton.setVisibility(View.GONE);
+            }
+            return;
+        }
+
+        if (tagsButton == null) {
+            tagsButton = createTagsButton(header, searchButton);
+            if (tagsButton == null) {
+                return;
+            }
+        }
+
+        tagsButton.setVisibility(isCommentsPanel ? View.VISIBLE : View.GONE);
+        if (isCommentsPanel && tagsButton instanceof ViewGroup group
+                && group.getChildAt(0) instanceof ImageView iconView
+                && iconView.getDrawable() != null) {
+            iconView.getDrawable().setTint(ThemeUtils.getAppForegroundColor());
+        }
+    }
+
+    @Nullable
+    private static View createTagsButton(ViewGroup header, View searchButton) {
+        Context context = header.getContext();
+        Drawable icon = ResourceUtils.getDrawable("morphe_comment_tags_button");
+        if (icon == null) {
+            Logger.printDebug(() -> "Comment tags drawable not found");
+            return null;
+        }
+
+        ViewGroup.LayoutParams params;
+        if (header instanceof LinearLayout) {
+            LinearLayout.LayoutParams linearParams = new LinearLayout.LayoutParams(Dim.dp48, Dim.dp48);
+            linearParams.gravity = Gravity.CENTER_VERTICAL;
+            params = linearParams;
+        } else if (header instanceof RelativeLayout) {
+            if (searchButton.getId() == View.NO_ID) {
+                searchButton.setId(View.generateViewId());
+            }
+            RelativeLayout.LayoutParams relativeParams = new RelativeLayout.LayoutParams(Dim.dp48, Dim.dp48);
+            relativeParams.addRule(RelativeLayout.START_OF, searchButton.getId());
+            relativeParams.addRule(RelativeLayout.CENTER_VERTICAL);
+            params = relativeParams;
+        } else {
+            return null;
+        }
+
+        FrameLayout button = new FrameLayout(context);
+        button.setTag(TAGS_BUTTON_TAG);
+        button.setContentDescription(str("morphe_comment_tags_sheet_title"));
+        button.setClickable(true);
+        button.setFocusable(true);
+
+        ImageView iconView = new ImageView(context);
+        iconView.setImageDrawable(icon.mutate());
+        iconView.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        button.addView(iconView, new FrameLayout.LayoutParams(Dim.dp24, Dim.dp24, Gravity.CENTER));
+        button.setOnClickListener(view -> openTagsSheet(view.getContext(), searchButton));
+
+        header.addView(button, Math.max(header.indexOfChild(searchButton), 0), params);
+        return button;
+    }
+
+    private static void openTagsSheet(Context context, View searchButton) {
+        CommentTagsSheet.show(
+                context,
+                resolveCommentScopeId(),
+                isSearching() ? searchText : "",
+                query -> applyFilterAndReload(searchButton, query)
+        );
+    }
+
+    private static void applyFilterAndReload(View searchButton, String newText) {
+        setSearch(newText);
+        updateSearchButtonIcon(searchButton);
+        if (!reloadPanelList(searchButton)) {
+            Utils.showSnackbarLong(str(!isSearching()
+                    ? "morphe_comment_search_cleared"
+                    : "morphe_comment_search_applied"));
+        }
+    }
+
     private static void updateSearchButtonIcon(View searchButton) {
         if (searchButton instanceof ViewGroup group && group.getChildAt(0) instanceof ImageView iconView) {
             Drawable icon = iconView.getDrawable();
@@ -541,24 +621,9 @@ public final class CommentsSearchFilter extends Filter {
                 str("morphe_comment_search_dialog_title"),
                 str("morphe_comment_search_hint"),
                 isSearching() ? searchText : "",
-                newText -> {
-                    setSearch(newText);
-                    updateSearchButtonIcon(searchButton);
-                    if (!reloadPanelList(searchButton)) {
-                        // Such as only quotes, which are not a search.
-                        Utils.showSnackbarLong(str(!isSearching()
-                                ? "morphe_comment_search_cleared"
-                                : "morphe_comment_search_applied"));
-                    }
-                },
+                newText -> applyFilterAndReload(searchButton, newText),
                 str("morphe_comment_search_clear"),
-                () -> {
-                    setSearch("");
-                    updateSearchButtonIcon(searchButton);
-                    if (!reloadPanelList(searchButton)) {
-                        Utils.showSnackbarLong(str("morphe_comment_search_cleared"));
-                    }
-                }
+                () -> applyFilterAndReload(searchButton, "")
         );
     }
 }

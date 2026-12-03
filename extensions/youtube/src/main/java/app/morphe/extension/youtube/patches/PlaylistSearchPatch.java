@@ -24,6 +24,7 @@ import app.morphe.extension.shared.ResourceUtils;
 import app.morphe.extension.shared.Utils;
 import app.morphe.extension.shared.innertube.utils.AuthUtils;
 import app.morphe.extension.shared.theme.ThemeUtils;
+import app.morphe.extension.youtube.patches.playlisttags.PlaylistTagsMenu;
 import app.morphe.extension.youtube.patches.utils.SearchDialog;
 import app.morphe.extension.youtube.patches.utils.SearchResultsSheet;
 import app.morphe.extension.youtube.patches.utils.requests.PlaylistSearchRequest;
@@ -61,11 +62,12 @@ public final class PlaylistSearchPatch {
      */
     public static void setBrowseId(@Nullable String browseId) {
         try {
-            if (!Settings.PLAYLIST_SEARCH.get()) {
+            if (!Settings.PLAYLIST_SEARCH.get() && !Settings.PLAYLIST_TAGS.get()) {
                 return;
             }
 
             currentBrowseId = browseId == null ? "" : browseId;
+            PlaylistTagsMenu.setBrowseId(currentBrowseId);
             updateMenuItem();
         } catch (Exception ex) {
             Logger.printException(() -> "setBrowseId failure", ex);
@@ -87,12 +89,20 @@ public final class PlaylistSearchPatch {
      */
     public static void addSearchMenuItem(Menu menu) {
         try {
-            if (!Settings.PLAYLIST_SEARCH.get()) {
+            if (!Settings.PLAYLIST_SEARCH.get() && !Settings.PLAYLIST_TAGS.get()) {
                 return;
             }
 
             MenuItem searchItem = menu.findItem(MENU_SEARCH_ID);
-            if (searchItem == null || menu.findItem(MENU_ITEM_ID) != null) {
+            if (searchItem == null) {
+                return;
+            }
+
+            if (Settings.PLAYLIST_TAGS.get()) {
+                PlaylistTagsMenu.addTagsMenuItem(menu, searchItem, currentBrowseId);
+            }
+
+            if (!Settings.PLAYLIST_SEARCH.get() || menu.findItem(MENU_ITEM_ID) != null) {
                 return;
             }
 
