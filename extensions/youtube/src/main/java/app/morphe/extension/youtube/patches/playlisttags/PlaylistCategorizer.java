@@ -11,13 +11,19 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 
 /**
- * Fast, token-indexed categorizer for Watch Later / playlist videos (5,000+ items in ~25-40ms)
+ * Fast, token-indexed hierarchical categorizer for Watch Later / playlist videos (5,000+ items in ~30ms)
  * and channel-level majority category inference.
+ * <p>
+ * Organizes granular categories into expandable parent groups (e.g. {@code Trailers -> Game Trailers /
+ * Movie & TV Trailers / Anime Trailers / Tech Reveals}, {@code Gaming -> Games / Gameplay / Mobile Gaming /
+ * Game Trailers}) so large playlists stay clean and easy to browse.
  * <p>
  * Pure Java (no Android framework dependencies) so it can be unit tested directly on the JVM.
  */
@@ -25,39 +31,97 @@ public final class PlaylistCategorizer {
 
     public static final String CATEGORY_ALL = "All";
     public static final String CATEGORY_OTHER = "Other";
+    public static final String GROUP_PREFIX = "group:";
+    public static final String GROUP_CUSTOM = "Custom Tags";
 
+    // Granular sub-categories
     public static final String CAT_GAME_TRAILERS = "Game Trailers";
+    public static final String CAT_MOVIE_TRAILERS = "Movie & TV Trailers";
+    public static final String CAT_ANIME_TRAILERS = "Anime Trailers";
+    public static final String CAT_TECH_REVEALS = "Tech Reveals";
+
+    public static final String CAT_MOBILE_GAMES = "Mobile Gaming";
     public static final String CAT_GAMEPLAY = "Gameplay";
     public static final String CAT_GAMES = "Games";
+
+    public static final String CAT_PHONES_GADGETS = "Phones & Gadgets";
+    public static final String CAT_OS_UI = "OS & UI Updates";
+    public static final String CAT_AI_CODING = "AI & Coding";
+    public static final String CAT_TECH = "Tech & Reviews";
+
     public static final String CAT_FUNNY = "Funny";
+    public static final String CAT_MOVIES = "Movies & TV";
+    public static final String CAT_ANIME = "Anime";
+    public static final String CAT_CARTOONS_COMICS = "Cartoons & Comics";
+    public static final String CAT_MUSIC = "Music";
+
     public static final String CAT_GEOPOLITICS = "Geopolitics";
     public static final String CAT_POLITICS = "Politics";
     public static final String CAT_NEWS = "News";
-    public static final String CAT_TECH = "Tech";
-    public static final String CAT_MOVIES = "Movies & TV";
-    public static final String CAT_ANIME = "Anime";
-    public static final String CAT_SCIENCE = "Science & Space";
     public static final String CAT_ECONOMY = "Economy & Finance";
-    public static final String CAT_MUSIC = "Music";
+
+    public static final String CAT_SCIENCE = "Science & Space";
+    public static final String CAT_EDUCATION = "Education & Guides";
+    public static final String CAT_PODCASTS = "Podcasts & Interviews";
+
     public static final String CAT_SPORTS = "Sports";
-    public static final String CAT_EDUCATION = "Education";
+
+    public static final class ParentGroup {
+        public final String name;
+        public final List<String> subCategories;
+
+        ParentGroup(String name, List<String> subCategories) {
+            this.name = name;
+            this.subCategories = Collections.unmodifiableList(subCategories);
+        }
+
+        public String filterKey() {
+            return GROUP_PREFIX + name;
+        }
+    }
+
+    public static final List<ParentGroup> PARENT_GROUPS = Collections.unmodifiableList(Arrays.asList(
+            new ParentGroup("Trailers", Arrays.asList(
+                    CAT_GAME_TRAILERS, CAT_MOVIE_TRAILERS, CAT_ANIME_TRAILERS, CAT_TECH_REVEALS)),
+            new ParentGroup("Gaming", Arrays.asList(
+                    CAT_GAMES, CAT_GAMEPLAY, CAT_MOBILE_GAMES, CAT_GAME_TRAILERS)),
+            new ParentGroup("Tech", Arrays.asList(
+                    CAT_PHONES_GADGETS, CAT_OS_UI, CAT_AI_CODING, CAT_TECH, CAT_TECH_REVEALS)),
+            new ParentGroup("Entertainment", Arrays.asList(
+                    CAT_FUNNY, CAT_MOVIES, CAT_MOVIE_TRAILERS, CAT_ANIME, CAT_ANIME_TRAILERS,
+                    CAT_CARTOONS_COMICS, CAT_MUSIC)),
+            new ParentGroup("World & News", Arrays.asList(
+                    CAT_GEOPOLITICS, CAT_POLITICS, CAT_NEWS, CAT_ECONOMY)),
+            new ParentGroup("Knowledge", Arrays.asList(
+                    CAT_SCIENCE, CAT_EDUCATION, CAT_PODCASTS)),
+            new ParentGroup("Sports", Collections.singletonList(CAT_SPORTS))
+    ));
 
     public static final List<String> BUILTIN_CATEGORIES = Collections.unmodifiableList(Arrays.asList(
             CAT_GAME_TRAILERS,
+            CAT_MOVIE_TRAILERS,
+            CAT_ANIME_TRAILERS,
+            CAT_TECH_REVEALS,
+            CAT_MOBILE_GAMES,
             CAT_GAMEPLAY,
             CAT_GAMES,
+            CAT_PHONES_GADGETS,
+            CAT_OS_UI,
+            CAT_AI_CODING,
+            CAT_TECH,
             CAT_FUNNY,
+            CAT_MOVIES,
+            CAT_ANIME,
+            CAT_CARTOONS_COMICS,
+            CAT_MUSIC,
             CAT_GEOPOLITICS,
             CAT_POLITICS,
             CAT_NEWS,
-            CAT_TECH,
-            CAT_MOVIES,
-            CAT_ANIME,
-            CAT_SCIENCE,
             CAT_ECONOMY,
-            CAT_MUSIC,
-            CAT_SPORTS,
+            CAT_SCIENCE,
             CAT_EDUCATION,
+            CAT_PODCASTS,
+            CAT_SPORTS,
             CATEGORY_OTHER
     ));
 
@@ -76,43 +140,109 @@ public final class PlaylistCategorizer {
     private static final Map<String, List<WeightedTerm>> UNIGRAM_INDEX = new HashMap<>();
     private static final Map<String, List<WeightedTerm>> NGRAM_INDEX = new HashMap<>();
     private static final Map<String, Integer> CATEGORY_ORDER = new HashMap<>();
+    private static final Map<String, Set<String>> GROUP_CHILDREN_MAP = new HashMap<>();
 
     static {
         for (int i = 0; i < BUILTIN_CATEGORIES.size(); i++) {
             CATEGORY_ORDER.put(BUILTIN_CATEGORIES.get(i), i);
         }
+        for (ParentGroup g : PARENT_GROUPS) {
+            GROUP_CHILDREN_MAP.put(g.filterKey(), new LinkedHashSet<>(g.subCategories));
+        }
 
-        // Game Trailers (disambiguated cleanly against Movies using gaming signals below)
+        // Game Trailers (disambiguated cleanly against Movie/Anime/Tech reveals below)
         addTerms(CAT_GAME_TRAILERS, 4, false,
                 "game trailer", "gameplay trailer", "reveal trailer", "launch trailer",
                 "announcement trailer", "teaser trailer", "story trailer", "character trailer",
                 "state of play", "summer game fest", "pc gaming show", "xbox games showcase",
                 "nintendo direct", "the game awards", "world premiere", "cgi trailer",
                 "cinematic trailer", "release date trailer");
-        addTerms(CAT_GAME_TRAILERS, 2, false,
-                "trailer", "teaser", "showcase");
+
+        // Movie & TV Trailers
+        addTerms(CAT_MOVIE_TRAILERS, 4, false,
+                "movie trailer", "film trailer", "official trailer", "final trailer",
+                "official teaser", "teaser poster");
+
+        // Anime Trailers
+        addTerms(CAT_ANIME_TRAILERS, 5, false,
+                "anime trailer", "anime pv", "teaser pv", "crunchyroll trailer");
+
+        // Tech Reveals / Product Launches
+        addTerms(CAT_TECH_REVEALS, 4, false,
+                "first look", "hands on", "launch event", "keynote", "unpacked",
+                "apple event", "google i o", "wwdc", "ces 2025", "ces 2026");
+
+        // Mobile Gaming (Supercell, BGMI, Free Fire, CODM, Genshin mobile, etc.)
+        addTerms(CAT_MOBILE_GAMES, 5, true,
+                "clash of clans", "coc", "clash royale", "brawl stars", "supercell",
+                "squad busters", "bgmi", "pubg mobile", "free fire", "cod mobile",
+                "call of duty mobile", "mobile legends", "havoc gaming", "judo sloth",
+                "ken", "oj gaming", "mobile gaming");
 
         // Gameplay & Walkthroughs
-        addTerms(CAT_GAMEPLAY, 5, false,
+        addTerms(CAT_GAMEPLAY, 5, true,
                 "gameplay", "walkthrough", "playthrough", "longplay", "speedrun",
                 "boss fight", "no damage", "full game", "all bosses", "all endings",
                 "lets play", "let's play", "4k 60fps", "60fps gameplay", "ps5 gameplay",
-                "pc gameplay", "stealth gameplay", "solo ranked", "full match");
-        addTerms(CAT_GAMEPLAY, 2, false,
-                "part 1", "mission", "commentary");
+                "pc gameplay", "stealth gameplay", "solo ranked", "full match",
+                "no commentary", "100% walkthrough");
+        addTerms(CAT_GAMEPLAY, 3, false,
+                "part 1", "mission", "boss", "bosses", "playthrough");
 
-        // Games & Esports
+        // PC / Console / Indie Games
         addTerms(CAT_GAMES, 4, true,
                 "game", "games", "gaming", "gamer", "esports", "playstation", "ps5", "ps4",
-                "xbox", "nintendo", "switch 2", "steam", "indie game", "pc gaming",
+                "xbox", "nintendo", "switch", "switch 2", "steam", "indie game", "pc gaming",
                 "gta", "gta 5", "gta 6", "gta vi", "valorant", "minecraft", "fortnite",
-                "bgmi", "pubg", "cs2", "counter strike", "elden ring", "hollow knight",
-                "silksong", "witcher", "cyberpunk", "red dead", "doom", "zelda", "mario",
-                "god of war", "spider man game", "call of duty", "warzone", "apex legends",
-                "overwatch", "dota", "league of legends", "genshin", "wuthering waves",
-                "palworld", "stardew", "terraria", "ign", "gamespot", "gameranx",
-                "digital foundry", "devlog", "patch notes", "tier list", "rpg", "mmorpg",
-                "fps", "soulslike", "roguelike", "mod", "mods", "boss");
+                "pubg", "cs2", "counter strike", "elden ring", "hollow knight", "silksong",
+                "witcher", "cyberpunk", "red dead", "doom", "zelda", "mario", "sonic",
+                "pokemon", "pokémon", "pokedex", "god of war", "call of duty", "warzone",
+                "apex legends", "overwatch", "dota", "league of legends", "genshin",
+                "wuthering waves", "palworld", "stardew", "terraria", "roblox", "arkham",
+                "spider man game", "sekiro", "dark souls", "bloodborne", "baldurs gate",
+                "subnautica", "factorio", "rimworld", "skyrim", "fallout", "resident evil",
+                "silent hill", "ign", "gamespot", "gameranx", "digital foundry", "devlog",
+                "patch notes", "tier list", "outdated features", "cut content", "speedruns",
+                "rpg", "mmorpg", "fps", "soulslike", "roguelike", "mod", "mods", "modded");
+
+        // Phones & Consumer Gadgets
+        addTerms(CAT_PHONES_GADGETS, 4, true,
+                "iphone", "samsung", "galaxy", "s25", "s26", "s24", "pixel", "oneplus",
+                "oppo", "vivo", "realme", "xiaomi", "redmi", "poco", "nothing phone",
+                "iqoo", "motorola", "ipad", "macbook", "laptop", "dell", "thinkpad",
+                "asus", "rog", "lenovo", "hp spectre", "oled", "amoled", "ltpo",
+                "thunderbolt", "rtx", "gpu", "cpu", "nvidia", "amd", "ryzen", "intel",
+                "snapdragon", "dimensity", "exynos", "tensor", "camera test",
+                "battery test", "durability test", "unboxing", "smartphone", "earbuds",
+                "headphones", "smartwatch", "pro max", "ultra", "vs", "specs",
+                "mkbhd", "marques brownlee", "dave2d", "mrwhosetheboss", "trakin tech",
+                "tech burner", "geekyranjit", "gyan therapy", "beebom", "jerryrigeverything");
+
+        // OS, Software UI & Customizations
+        addTerms(CAT_OS_UI, 4, true,
+                "one ui", "oneui", "ios", "ipados", "macos", "android", "hyperos",
+                "oxygenos", "coloros", "originos", "lineageos", "grapheneos",
+                "windows 11", "windows 12", "linux", "ubuntu", "arch linux",
+                "kde", "gnome", "kde plasma", "morphe", "revanced", "launcher",
+                "widgets", "home screen", "lock screen", "customization");
+
+        // AI & Coding
+        addTerms(CAT_AI_CODING, 4, true,
+                "ai", "artificial intelligence", "llm", "llms", "chatgpt", "openai",
+                "anthropic", "claude", "gemini", "copilot", "cursor", "agentic",
+                "machine learning", "deep learning", "neural", "coding", "programming",
+                "software", "developer", "python", "java", "kotlin", "javascript",
+                "typescript", "rust", "golang", "cpp", "c++", "react", "nextjs",
+                "flutter", "docker", "kubernetes", "git", "github", "cybersecurity",
+                "hacker", "pentesting", "homelab", "self hosted", "self-hosted",
+                "fireship", "networkchuck", "theprimeagen", "3blue1brown", "karpathy");
+
+        // General Tech & Benchmarks
+        addTerms(CAT_TECH, 4, true,
+                "tech", "technology", "benchmark", "benchmarks", "gadget", "gadgets",
+                "linus tech tips", "ltt", "hardware", "networking", "router",
+                "server", "nas", "ssd", "monitor", "120hz", "240hz", "4k", "8k",
+                "overclock", "teardown", "repair", "right to repair", "review");
 
         // Funny / Comedy / Memes
         addTerms(CAT_FUNNY, 4, true,
@@ -122,9 +252,48 @@ public final class PlaylistCategorizer {
                 "improv", "spoof", "comic", "hilarious", "laughing", "hasya", "masti",
                 "carryminati", "samay raina", "zakir khan", "tanmay bhat", "biswa",
                 "anubhav bassi", "abhishek upmanyu", "harsh gujral", "akash gupta",
-                "key and peele", "snl", "latent", "indias got latent");
+                "key and peele", "snl", "latent", "indias got latent", "slayy point",
+                "ashish chanchlani", "bhuvan bam", "harsh beniwal");
 
-        // Geopolitics ("geo")
+        // Movies & TV Series
+        addTerms(CAT_MOVIES, 4, true,
+                "movie", "movies", "film", "cinema", "web series", "series", "season",
+                "box office", "ending explained", "movie recap", "netflix", "prime video",
+                "hotstar", "jiohotstar", "hbo", "imdb", "bollywood", "hollywood",
+                "tollywood", "mcu", "christopher nolan", "tarantino", "scorsese",
+                "oscar", "screenrant", "honest trailers", "filmi indian", "bnftv",
+                "comicverse", "pj explained", "men of culture", "deleted scenes",
+                "stranger things", "breaking bad", "game of thrones", "video essay");
+
+        // Anime & Manga
+        addTerms(CAT_ANIME, 5, true,
+                "anime", "manga", "manhwa", "otaku", "crunchyroll", "shonen", "seinen",
+                "amv", "one piece", "naruto", "shippuden", "bleach", "jujutsu kaisen",
+                "jjk", "demon slayer", "kimetsu", "attack on titan", "aot", "chainsaw man",
+                "solo leveling", "dragon ball", "goku", "luffy", "frieren", "studio ghibli",
+                "vinland saga", "dandadan", "sakamoto days", "isekai", "waifu",
+                "opening", "ed", "arc explained");
+
+        // Cartoons, Animated Shows & Comics
+        addTerms(CAT_CARTOONS_COMICS, 4, true,
+                "cartoon", "cartoons", "ben 10", "omnitrix", "omniverse", "ultimate alien",
+                "alien force", "pixar", "disney", "dreamworks", "nickelodeon",
+                "cartoon network", "animated", "animation", "comics", "comic", "marvel",
+                "dc comics", "batman", "superman", "spiderman", "spider-man", "x-men",
+                "justice league", "avengers", "invincible", "teen titans", "scooby",
+                "phineas", "gravity falls", "avatar the last airbender", "shinchan",
+                "doraemon", "tom and jerry", "looney tunes", "transformers", "lore",
+                "explained", "iceberg");
+
+        // Music
+        addTerms(CAT_MUSIC, 4, true,
+                "music", "song", "songs", "official music video", "music video", "official audio",
+                "lyric video", "lyrics", "acoustic", "remix", "lofi", "lo-fi", "chill beats",
+                "album", "concert", "live session", "soundtrack", "ost", "bgm", "synthwave",
+                "playlist mix", "unplugged", "coke studio", "arijit singh", "ar rahman",
+                "hip hop", "rap", "instrumental", "cover", "mashup");
+
+        // Geopolitics
         addTerms(CAT_GEOPOLITICS, 5, true,
                 "geopolitics", "geopolitical", "world affairs", "foreign policy", "diplomacy",
                 "sanctions", "nato", "brics", "unsc", "indo pacific", "south china sea",
@@ -134,7 +303,7 @@ public final class PlaylistCategorizer {
                 "palki sharma", "gravitas", "firstpost", "caspianreport", "reallifelore",
                 "johnny harris", "wendover", "studyiq", "study iq", "prashant dhawan",
                 "worldview", "khan sir", "career247");
-        addTerms(CAT_GEOPOLITICS, 2, true,
+        addTerms(CAT_GEOPOLITICS, 3, true,
                 "geo", "ukraine", "russia", "china", "taiwan", "israel", "iran", "gaza",
                 "military", "missile", "defense", "defence", "treaty", "sovereignty");
 
@@ -146,9 +315,9 @@ public final class PlaylistCategorizer {
                 "supreme court", "manifesto", "legislation", "referendum", "coalition",
                 "opposition", "constituency", "dhruv rathee", "ravish kumar", "nitish rajput",
                 "mohak mangal", "soch by mohak", "deshbhakt", "akash banerjee");
-        addTerms(CAT_POLITICS, 2, false,
-                "policy", "bill", "law", "government", "minister", "vote", "voters", "debate",
-                "campaign", "scam", "protest", "tax");
+        addTerms(CAT_POLITICS, 3, false,
+                "policy", "bill", "government", "minister", "voters", "debate",
+                "campaign", "protest");
 
         // News & Current Affairs
         addTerms(CAT_NEWS, 4, true,
@@ -158,49 +327,7 @@ public final class PlaylistCategorizer {
                 "the hindu", "indian express", "lallantop", "newslaundry", "dw news",
                 "france 24", "cnn", "fox news", "sky news", "ground report", "investigates");
         addTerms(CAT_NEWS, 2, false,
-                "report", "interview", "update", "today", "briefing", "explained");
-
-        // Tech / Programming / AI / Hardware
-        addTerms(CAT_TECH, 4, true,
-                "tech", "technology", "ai", "artificial intelligence", "llm", "chatgpt",
-                "openai", "anthropic", "claude", "gemini", "copilot", "machine learning",
-                "deep learning", "neural", "coding", "programming", "software", "developer",
-                "python", "java", "kotlin", "javascript", "typescript", "rust", "golang",
-                "react", "nextjs", "android", "ios", "linux", "ubuntu", "arch linux",
-                "docker", "kubernetes", "git", "github", "cybersecurity", "hacker",
-                "iphone", "samsung", "galaxy", "pixel", "macbook", "ipad", "laptop",
-                "gpu", "cpu", "nvidia", "rtx", "amd", "ryzen", "intel", "snapdragon",
-                "benchmark", "unboxing", "hands on", "gadget", "gadgets", "smartphone",
-                "mkbhd", "marques brownlee", "linus tech tips", "ltt", "dave2d",
-                "mrwhosetheboss", "fireship", "networkchuck", "theprimeagen", "geekyranjit",
-                "tech burner", "trakin tech", "gyan therapy", "beebom", "jerryrigeverything");
-
-        // Movies, Series & Film Trailers
-        addTerms(CAT_MOVIES, 4, true,
-                "movie", "movies", "film", "cinema", "web series", "movie trailer",
-                "film trailer", "box office", "ending explained", "movie recap",
-                "netflix", "prime video", "hotstar", "jiohotstar", "imdb", "bollywood",
-                "hollywood", "tollywood", "marvel", "mcu", "dc", "batman", "superman",
-                "avengers", "christopher nolan", "tarantino", "oscar", "imdb",
-                "screenrant", "honest trailers", "filmi indian", "bnftv", "comicverse",
-                "pj explained", "men of culture", "scene", "deleted scenes");
-
-        // Anime & Manga
-        addTerms(CAT_ANIME, 5, true,
-                "anime", "manga", "manhwa", "otaku", "crunchyroll", "shonen", "seinen",
-                "amv", "one piece", "naruto", "shippuden", "bleach", "jujutsu kaisen",
-                "jjk", "demon slayer", "kimetsu", "attack on titan", "aot", "chainsaw man",
-                "solo leveling", "dragon ball", "goku", "luffy", "frieren", "studio ghibli",
-                "vinland saga", "dandadan", "sakamoto days", "isekai", "waifu");
-
-        // Science & Space
-        addTerms(CAT_SCIENCE, 4, true,
-                "science", "physics", "quantum", "space", "nasa", "isro", "spacex",
-                "starship", "rocket", "astronomy", "astrophysics", "black hole", "cosmology",
-                "biology", "chemistry", "neuroscience", "genetics", "evolution", "math",
-                "mathematics", "calculus", "veritasium", "kurzgesagt", "3blue1brown",
-                "vsauce", "nilered", "mark rober", "smartereveryday", "minute physics",
-                "pbsspacetime", "sabine hossenfelder", "antariksh tv", "gareeb scientist");
+                "report", "update", "briefing");
 
         // Economy & Finance
         addTerms(CAT_ECONOMY, 4, true,
@@ -208,15 +335,30 @@ public final class PlaylistCategorizer {
                 "crypto", "bitcoin", "ethereum", "investing", "investment", "mutual fund",
                 "sip", "startup", "startups", "business", "gdp", "inflation", "rbi", "sebi",
                 "federal reserve", "recession", "tariff", "tariffs", "budget", "billionaire",
-                "finshots", "zero1", "akshat shrivastava", "pranjal kamra", "anwar",
-                "patrick boyle", "the plain bagel", "money", "wall street");
+                "finshots", "zero1", "akshat shrivastava", "pranjal kamra",
+                "patrick boyle", "the plain bagel", "wall street", "valuation", "ipo");
 
-        // Music
-        addTerms(CAT_MUSIC, 4, true,
-                "music", "song", "songs", "official music video", "music video", "official audio",
-                "lyric video", "lyrics", "acoustic", "remix", "lofi", "lo-fi", "chill beats",
-                "album", "concert", "live session", "soundtrack", "ost", "bgm", "synthwave",
-                "playlist mix", "unplugged", "coke studio", "arijit singh", "ar rahman");
+        // Science & Space
+        addTerms(CAT_SCIENCE, 4, true,
+                "science", "physics", "quantum", "space", "nasa", "isro", "spacex",
+                "starship", "rocket", "astronomy", "astrophysics", "black hole", "cosmology",
+                "biology", "chemistry", "neuroscience", "genetics", "evolution", "math",
+                "mathematics", "calculus", "veritasium", "kurzgesagt",
+                "vsauce", "nilered", "mark rober", "smartereveryday", "minute physics",
+                "pbsspacetime", "sabine hossenfelder", "antariksh tv", "gareeb scientist");
+
+        // Education & Deep Guides
+        addTerms(CAT_EDUCATION, 3, true,
+                "tutorial", "course", "full course", "crash course", "lecture", "roadmap",
+                "how to", "beginners guide", "for beginners", "step by step", "documentary",
+                "history of", "ancient history", "philosophy", "psychology", "study",
+                "masterclass", "guide", "breakdown", "top 10", "top 5");
+
+        // Podcasts & Long-Form Interviews
+        addTerms(CAT_PODCASTS, 4, true,
+                "podcast", "podcasts", "interview", "roundtable", "joe rogan", "lex fridman",
+                "nikhil kamath", "raj shamani", "ranveer allahbadia", "trs", "wtf is",
+                "unfiltered", "q&a", "ask me anything", "full episode");
 
         // Sports
         addTerms(CAT_SPORTS, 4, true,
@@ -224,13 +366,7 @@ public final class PlaylistCategorizer {
                 "rohit sharma", "dhoni", "bumrah", "football", "soccer", "premier league",
                 "champions league", "la liga", "fifa", "messi", "ronaldo", "f1", "formula 1",
                 "ufc", "mma", "nba", "basketball", "tennis", "match highlights", "highlights",
-                "goals", "wicket", "innings");
-
-        // Education & Tutorials
-        addTerms(CAT_EDUCATION, 3, true,
-                "tutorial", "course", "full course", "crash course", "lecture", "roadmap",
-                "how to", "beginners guide", "for beginners", "step by step", "documentary",
-                "history of", "ancient history", "philosophy", "psychology", "study");
+                "goals", "wicket", "innings", "sports", "badminton", "olympics");
     }
 
     private PlaylistCategorizer() {
@@ -261,36 +397,48 @@ public final class PlaylistCategorizer {
             return CATEGORY_OTHER;
         }
 
-        Map<String, Integer> scores = new HashMap<>(8);
+        Map<String, Integer> scores = new HashMap<>(10);
 
         scoreTokens(titleTokens, false, scores);
         scoreTokens(channelTokens, true, scores);
 
-        // Disambiguation: generic "trailer" / "teaser" / "showcase" combined with any gaming cue
-        // becomes Game Trailers; combined with movie/anime cues boosts Movies/Anime instead.
+        // Disambiguate trailers, teasers, and reveals across Games / Movies / Anime / Tech.
         int gameTrailerRaw = scoreOf(scores, CAT_GAME_TRAILERS);
-        int gamesScore = scoreOf(scores, CAT_GAMES);
-        int gameplayScore = scoreOf(scores, CAT_GAMEPLAY);
-        int moviesScore = scoreOf(scores, CAT_MOVIES);
+        int movieTrailerRaw = scoreOf(scores, CAT_MOVIE_TRAILERS);
+        int animeTrailerRaw = scoreOf(scores, CAT_ANIME_TRAILERS);
+        int techRevealRaw = scoreOf(scores, CAT_TECH_REVEALS);
+
+        int gamingTotal = scoreOf(scores, CAT_GAMES) + scoreOf(scores, CAT_GAMEPLAY) + scoreOf(scores, CAT_MOBILE_GAMES);
+        int moviesScore = scoreOf(scores, CAT_MOVIES) + scoreOf(scores, CAT_CARTOONS_COMICS);
         int animeScore = scoreOf(scores, CAT_ANIME);
+        int techTotal = scoreOf(scores, CAT_PHONES_GADGETS) + scoreOf(scores, CAT_OS_UI)
+                + scoreOf(scores, CAT_AI_CODING) + scoreOf(scores, CAT_TECH);
 
         boolean hasTrailerWord = containsToken(titleTokens, "trailer")
                 || containsToken(titleTokens, "teaser")
-                || containsToken(titleTokens, "reveal");
+                || containsToken(titleTokens, "reveal")
+                || containsToken(titleTokens, "announcement")
+                || containsToken(titleTokens, "showcase");
 
         if (hasTrailerWord) {
-            if (gamesScore >= 3 || gameplayScore >= 3) {
-                scores.put(CAT_GAME_TRAILERS, gameTrailerRaw + 6);
-            } else if (moviesScore >= 3 && animeScore == 0) {
-                scores.put(CAT_MOVIES, moviesScore + 3);
-            } else if (animeScore >= 3) {
-                scores.put(CAT_ANIME, animeScore + 3);
+            if (gamingTotal >= 3 || gameTrailerRaw >= 4) {
+                scores.put(CAT_GAME_TRAILERS, Math.max(gameTrailerRaw, gamingTotal) + 5);
+            } else if (animeScore >= 3 || animeTrailerRaw >= 4) {
+                scores.put(CAT_ANIME_TRAILERS, Math.max(animeTrailerRaw, animeScore) + 5);
+            } else if (techTotal >= 3 || techRevealRaw >= 4) {
+                scores.put(CAT_TECH_REVEALS, Math.max(techRevealRaw, techTotal) + 5);
+            } else {
+                scores.put(CAT_MOVIE_TRAILERS, Math.max(movieTrailerRaw, moviesScore) + 4);
             }
         }
 
-        // Gameplay cue + Games cue cleanly favors Gameplay when explicit gameplay signals exist.
-        if (gameplayScore >= 4 && gamesScore >= 4) {
-            scores.put(CAT_GAMEPLAY, gameplayScore + 2);
+        // Boost explicit Gameplay over generic Games when both appear.
+        if (scoreOf(scores, CAT_GAMEPLAY) >= 4 && !hasTrailerWord) {
+            scores.put(CAT_GAMEPLAY, Math.max(scoreOf(scores, CAT_GAMEPLAY), scoreOf(scores, CAT_GAMES)) + 3);
+        }
+        // Boost Mobile Gaming over generic Games when explicit mobile title appears.
+        if (scoreOf(scores, CAT_MOBILE_GAMES) >= 4 && !hasTrailerWord) {
+            scores.put(CAT_MOBILE_GAMES, Math.max(scoreOf(scores, CAT_MOBILE_GAMES), scoreOf(scores, CAT_GAMES)) + 2);
         }
 
         String bestCategory = CATEGORY_OTHER;
@@ -299,7 +447,7 @@ public final class PlaylistCategorizer {
 
         for (Map.Entry<String, Integer> entry : scores.entrySet()) {
             int s = entry.getValue();
-            if (s < 3) continue; // Ignore weak single generic token hits (< weight 3).
+            if (s < 3) continue;
             int order = CATEGORY_ORDER.getOrDefault(entry.getKey(), Integer.MAX_VALUE);
             if (s > bestScore || (s == bestScore && order < bestOrder)) {
                 bestScore = s;
@@ -309,6 +457,56 @@ public final class PlaylistCategorizer {
         }
 
         return bestCategory;
+    }
+
+    /**
+     * Checks whether a video or channel matches a filter key.
+     * Supports {@code "All"}, parent group filters ({@code "group:Trailers"}, {@code "group:Custom Tags"}),
+     * specific sub-categories ({@code "Game Trailers"}), or custom user tags.
+     */
+    public static boolean matchesFilter(String selectedFilter,
+                                        String effectiveCategory,
+                                        List<String> customTags,
+                                        Set<String> allCustomTagNames) {
+        if (selectedFilter == null || selectedFilter.isEmpty() || CATEGORY_ALL.equals(selectedFilter)) {
+            return true;
+        }
+        if (selectedFilter.startsWith(GROUP_PREFIX)) {
+            if ((GROUP_PREFIX + GROUP_CUSTOM).equals(selectedFilter)) {
+                return customTags != null && !customTags.isEmpty();
+            }
+            Set<String> members = GROUP_CHILDREN_MAP.get(selectedFilter);
+            if (members == null) return false;
+            if (members.contains(effectiveCategory)) return true;
+            if (customTags != null) {
+                for (String t : customTags) {
+                    if (members.contains(t)) return true;
+                }
+            }
+            return false;
+        }
+        if (selectedFilter.equalsIgnoreCase(effectiveCategory)) {
+            return true;
+        }
+        if (customTags != null) {
+            for (String tag : customTags) {
+                if (tag.equalsIgnoreCase(selectedFilter)) return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Returns the parent group name (e.g. {@code "Gaming"}) for a built-in category, or {@code null}.
+     */
+    public static String parentGroupNameFor(String category) {
+        if (category == null) return null;
+        for (ParentGroup g : PARENT_GROUPS) {
+            if (g.subCategories.contains(category)) {
+                return g.name;
+            }
+        }
+        return null;
     }
 
     private static void scoreTokens(List<String> tokens, boolean isChannel, Map<String, Integer> scores) {
@@ -334,7 +532,10 @@ public final class PlaylistCategorizer {
         for (int i = 0, len = hits.size(); i < len; i++) {
             WeightedTerm term = hits.get(i);
             if (isChannel && !term.inChannelBonus) continue;
-            int bonus = isChannel ? Math.max(2, term.weight / 2) : term.weight;
+            // Ensure strong domain channel names (e.g. "HaVoC Gaming", "BBC News") reach the threshold (>= 3)
+            int bonus = isChannel
+                    ? (term.weight >= 4 ? Math.max(3, term.weight - 1) : 2)
+                    : term.weight;
             scores.put(term.category, scoreOf(scores, term.category) + bonus);
         }
     }
@@ -351,10 +552,6 @@ public final class PlaylistCategorizer {
         return false;
     }
 
-    /**
-     * Normalized key identifying a YouTube channel across playlists: prefers stable browseId ("UC..."),
-     * falling back to trimmed lowercase channel display name.
-     */
     public static String normalizeChannelKey(String channelId, String channelName) {
         if (channelId != null) {
             String cid = channelId.trim();
@@ -367,13 +564,6 @@ public final class PlaylistCategorizer {
         return "";
     }
 
-    /**
-     * Infers a dominant category per channel based on auto-classified videos of that channel.
-     * Useful when a channel publishes videos with vague titles (e.g. "We need to talk...").
-     *
-     * @param categoryCountsByChannel map of channelKey -> (autoCategory -> videoCount)
-     * @return map of channelKey -> inferred category (excluding {@link #CATEGORY_OTHER})
-     */
     public static Map<String, String> inferChannelCategories(Map<String, Map<String, Integer>> categoryCountsByChannel) {
         if (categoryCountsByChannel == null || categoryCountsByChannel.isEmpty()) {
             return Collections.emptyMap();
@@ -405,9 +595,6 @@ public final class PlaylistCategorizer {
         return result;
     }
 
-    /**
-     * Splits text into lowercase alphanumeric tokens in a single zero-regex pass.
-     */
     public static List<String> tokenizeAscii(String text) {
         if (text == null || text.isEmpty()) {
             return Collections.emptyList();
@@ -420,7 +607,7 @@ public final class PlaylistCategorizer {
             if (Character.isLetterOrDigit(c)) {
                 current.append(Character.toLowerCase(c));
             } else if (c == '\'' && current.length() > 0 && i + 1 < len && Character.isLetter(text.charAt(i + 1))) {
-                // Keep contractions clean ("let's" -> "lets") or drop apostrophe without splitting.
+                // Keep contractions joined cleanly ("let's" -> "lets").
             } else if (current.length() > 0) {
                 tokens.add(current.toString());
                 current.setLength(0);

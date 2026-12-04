@@ -684,6 +684,8 @@ To show the \'Audio Track\' menu, change \'Spoof video streams\' to any client e
     <string name="morphe_playlist_tags_clear_filter">Clear</string>
     <string name="morphe_playlist_tags_channel_banner">Channel: %s</string>
     <string name="morphe_playlist_tags_all">All</string>
+    <string name="morphe_playlist_tags_custom_group">Custom tags</string>
+    <string name="morphe_playlist_tags_group_all">All %s</string>
     <string name="morphe_playlist_tags_no_matches">No videos or channels match this filter</string>
     <string name="morphe_playlist_tags_assign_channel_title">Category for %s</string>
     <string name="morphe_playlist_tags_filter_channel">Show only videos from %s</string>

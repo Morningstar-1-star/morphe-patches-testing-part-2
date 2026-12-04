@@ -50,7 +50,6 @@ import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
-import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.TimeUnit;
 
@@ -120,6 +119,8 @@ public final class PlaylistTagsExplorerSheet {
     private final TextView durationBtn;
     private final TextView syncBtn;
     private final LinearLayout chipsContainer;
+    private final HorizontalScrollView subChipsScroll;
+    private final LinearLayout subChipsContainer;
     private final LinearLayout activeChannelBanner;
     private final TextView activeChannelLabel;
     private final ListView listView;
@@ -135,6 +136,8 @@ public final class PlaylistTagsExplorerSheet {
     private boolean channelsMode = false;
     private String searchQuery = "";
     private String selectedCategory = PlaylistCategorizer.CATEGORY_ALL;
+    @Nullable
+    private String expandedGroupName = null;
     @Nullable
     private String selectedChannelKey = null;
     @Nullable
@@ -249,7 +252,7 @@ public final class PlaylistTagsExplorerSheet {
         controlsLp.bottomMargin = Dim.dp6;
         mainLayout.addView(controlsScroll, controlsLp);
 
-        // Category / Tag chip strip
+        // Category / Parent-Group chip strip (Tier 1)
         HorizontalScrollView chipsScroll = new HorizontalScrollView(activity);
         chipsScroll.setHorizontalScrollBarEnabled(false);
         chipsContainer = new LinearLayout(activity);
@@ -258,8 +261,21 @@ public final class PlaylistTagsExplorerSheet {
         chipsScroll.addView(chipsContainer);
         LinearLayout.LayoutParams chipsLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        chipsLp.bottomMargin = Dim.dp8;
+        chipsLp.bottomMargin = Dim.dp6;
         mainLayout.addView(chipsScroll, chipsLp);
+
+        // Expandable Sub-Tag chip strip (Tier 2 - shown when a parent group like Trailers or Gaming expands)
+        subChipsScroll = new HorizontalScrollView(activity);
+        subChipsScroll.setHorizontalScrollBarEnabled(false);
+        subChipsScroll.setVisibility(View.GONE);
+        subChipsContainer = new LinearLayout(activity);
+        subChipsContainer.setOrientation(LinearLayout.HORIZONTAL);
+        subChipsContainer.setGravity(Gravity.CENTER_VERTICAL);
+        subChipsScroll.addView(subChipsContainer);
+        LinearLayout.LayoutParams subChipsLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        subChipsLp.bottomMargin = Dim.dp8;
+        mainLayout.addView(subChipsScroll, subChipsLp);
 
         // Active Channel Filter Banner (shown when drilled into a specific channel)
         activeChannelBanner = new LinearLayout(activity);
@@ -471,7 +487,9 @@ public final class PlaylistTagsExplorerSheet {
             subtitleView.setText(isSyncing
                     ? str("morphe_playlist_tags_syncing")
                     : str("morphe_playlist_tags_empty"));
-            syncBtn.setText(isSyncing ? "..." : str("morphe_playlist_tags_sync"));
+            syncBtn.setText(isSyncing
+                    ? str("morphe_playlist_tags_syncing")
+                    : str("morphe_playlist_tags_sync"));
             return;
         }
         String countText = str("morphe_playlist_tags_header_stats",
@@ -479,7 +497,7 @@ public final class PlaylistTagsExplorerSheet {
                 String.valueOf(snap.channels.size()));
         if (isSyncing) {
             subtitleView.setText(countText + " • " + str("morphe_playlist_tags_syncing"));
-            syncBtn.setText("...");
+            syncBtn.setText(str("morphe_playlist_tags_syncing"));
         } else {
             subtitleView.setText(countText + " • " + formatAge(snap.meta.lastSyncedMs));
             syncBtn.setText(str("morphe_playlist_tags_sync"));
@@ -488,27 +506,183 @@ public final class PlaylistTagsExplorerSheet {
 
     private void rebuildCategoryChips() {
         chipsContainer.removeAllViews();
+        subChipsContainer.removeAllViews();
         Snapshot snap = this.snapshot;
-        if (snap == null || snap.categoryCounts.isEmpty()) return;
+        if (snap == null || snap.allVideos.isEmpty()) {
+            subChipsScroll.setVisibility(View.GONE);
+            return;
+        }
 
-        for (Map.Entry<String, Integer> entry : snap.categoryCounts.entrySet()) {
-            String cat = entry.getKey();
-            int count = entry.getValue();
-            if (count <= 0 && !PlaylistCategorizer.CATEGORY_ALL.equals(cat)) continue;
+        // 1. Pinned "All (N)" chip
+        boolean allSelected = PlaylistCategorizer.CATEGORY_ALL.equals(selectedCategory);
+        TextView allChip = createPillButton(activity,
+                str("morphe_playlist_tags_all") + " (" + snap.allVideos.size() + ")", allSelected);
+        allChip.setOnClickListener(v -> {
+            selectedCategory = PlaylistCategorizer.CATEGORY_ALL;
+            expandedGroupName = null;
+            rebuildCategoryChips();
+            applyFilterNow();
+        });
+        chipsContainer.addView(allChip, pillMarginRight(Dim.dp(6)));
 
-            boolean selected = cat.equals(selectedCategory);
-            String label = PlaylistCategorizer.CATEGORY_ALL.equals(cat)
-                    ? str("morphe_playlist_tags_all") + " (" + count + ")"
-                    : cat + " (" + count + ")";
+        // 2. Parent Group chips with expandable sub-tags (Trailers, Gaming, Tech, Entertainment, etc.)
+        for (PlaylistCategorizer.ParentGroup group : PlaylistCategorizer.PARENT_GROUPS) {
+            int groupCount = snap.countForFilter(group.filterKey());
+            if (groupCount <= 0) continue;
 
-            TextView chip = createPillButton(activity, label, selected);
-            chip.setOnClickListener(v -> {
-                selectedCategory = cat;
+            boolean isExpanded = group.name.equals(expandedGroupName);
+            boolean isGroupOrChildSelected = group.filterKey().equals(selectedCategory)
+                    || group.subCategories.contains(selectedCategory);
+            boolean hasMultipleChildren = group.subCategories.size() > 1;
+            String chevron = hasMultipleChildren ? (isExpanded ? " ▴" : " ▾") : "";
+            TextView groupChip = createPillButton(activity,
+                    group.name + " (" + groupCount + ")" + chevron,
+                    isGroupOrChildSelected || isExpanded);
+
+            groupChip.setOnClickListener(v -> {
+                if (!hasMultipleChildren) {
+                    expandedGroupName = null;
+                    selectedCategory = group.subCategories.get(0);
+                } else if (isExpanded && group.filterKey().equals(selectedCategory)) {
+                    // Tapping already-open group pill again collapses & shows All.
+                    expandedGroupName = null;
+                    selectedCategory = PlaylistCategorizer.CATEGORY_ALL;
+                } else {
+                    expandedGroupName = group.name;
+                    selectedCategory = group.filterKey();
+                }
                 rebuildCategoryChips();
                 applyFilterNow();
             });
-            chipsContainer.addView(chip, pillMarginRight(Dim.dp(6)));
+            chipsContainer.addView(groupChip, pillMarginRight(Dim.dp(6)));
         }
+
+        // 3. Custom User Tags group (if any custom tags exist)
+        if (!snap.customTagNames.isEmpty()) {
+            String customKey = PlaylistCategorizer.GROUP_PREFIX + PlaylistCategorizer.GROUP_CUSTOM;
+            int customCount = snap.countForFilter(customKey);
+            if (customCount > 0) {
+                boolean isExpanded = PlaylistCategorizer.GROUP_CUSTOM.equals(expandedGroupName);
+                boolean isCustomSelected = customKey.equals(selectedCategory)
+                        || snap.customTagSet.contains(selectedCategory);
+                TextView customChip = createPillButton(activity,
+                        str("morphe_playlist_tags_custom_group") + " (" + customCount + ")" + (isExpanded ? " ▴" : " ▾"),
+                        isCustomSelected || isExpanded);
+                customChip.setOnClickListener(v -> {
+                    if (isExpanded && customKey.equals(selectedCategory)) {
+                        expandedGroupName = null;
+                        selectedCategory = PlaylistCategorizer.CATEGORY_ALL;
+                    } else {
+                        expandedGroupName = PlaylistCategorizer.GROUP_CUSTOM;
+                        selectedCategory = customKey;
+                    }
+                    rebuildCategoryChips();
+                    applyFilterNow();
+                });
+                chipsContainer.addView(customChip, pillMarginRight(Dim.dp(6)));
+            }
+        }
+
+        // 4. Other (uncategorized remainder)
+        int otherCount = snap.countForFilter(PlaylistCategorizer.CATEGORY_OTHER);
+        if (otherCount > 0) {
+            boolean otherSelected = PlaylistCategorizer.CATEGORY_OTHER.equals(selectedCategory);
+            TextView otherChip = createPillButton(activity,
+                    PlaylistCategorizer.CATEGORY_OTHER + " (" + otherCount + ")", otherSelected);
+            otherChip.setOnClickListener(v -> {
+                expandedGroupName = null;
+                selectedCategory = PlaylistCategorizer.CATEGORY_OTHER;
+                rebuildCategoryChips();
+                applyFilterNow();
+            });
+            chipsContainer.addView(otherChip, pillMarginRight(Dim.dp(6)));
+        }
+
+        // Populate Tier-2 sub-tags if a multi-child parent group is expanded
+        buildExpandedSubChips(snap);
+    }
+
+    private void buildExpandedSubChips(Snapshot snap) {
+        if (expandedGroupName == null) {
+            subChipsScroll.setVisibility(View.GONE);
+            return;
+        }
+        if (PlaylistCategorizer.GROUP_CUSTOM.equals(expandedGroupName)) {
+            String customKey = PlaylistCategorizer.GROUP_PREFIX + PlaylistCategorizer.GROUP_CUSTOM;
+            int total = snap.countForFilter(customKey);
+            TextView allCustom = createSubPill(str("morphe_playlist_tags_group_all",
+                    str("morphe_playlist_tags_custom_group")) + " (" + total + ")", customKey.equals(selectedCategory));
+            allCustom.setOnClickListener(v -> {
+                selectedCategory = customKey;
+                rebuildCategoryChips();
+                applyFilterNow();
+            });
+            subChipsContainer.addView(allCustom, pillMarginRight(Dim.dp(6)));
+
+            for (String tag : snap.customTagNames) {
+                int c = snap.countForFilter(tag);
+                if (c <= 0) continue;
+                TextView sub = createSubPill("#" + tag + " (" + c + ")", tag.equals(selectedCategory));
+                sub.setOnClickListener(v -> {
+                    selectedCategory = tag;
+                    rebuildCategoryChips();
+                    applyFilterNow();
+                });
+                subChipsContainer.addView(sub, pillMarginRight(Dim.dp(6)));
+            }
+            subChipsScroll.setVisibility(View.VISIBLE);
+            return;
+        }
+
+        PlaylistCategorizer.ParentGroup activeGroup = null;
+        for (PlaylistCategorizer.ParentGroup g : PlaylistCategorizer.PARENT_GROUPS) {
+            if (g.name.equals(expandedGroupName)) {
+                activeGroup = g;
+                break;
+            }
+        }
+        if (activeGroup == null || activeGroup.subCategories.size() <= 1) {
+            subChipsScroll.setVisibility(View.GONE);
+            return;
+        }
+
+        String groupKey = activeGroup.filterKey();
+        int groupTotal = snap.countForFilter(groupKey);
+        TextView allInGroup = createSubPill(
+                str("morphe_playlist_tags_group_all", activeGroup.name) + " (" + groupTotal + ")",
+                groupKey.equals(selectedCategory));
+        allInGroup.setOnClickListener(v -> {
+            selectedCategory = groupKey;
+            rebuildCategoryChips();
+            applyFilterNow();
+        });
+        subChipsContainer.addView(allInGroup, pillMarginRight(Dim.dp(6)));
+
+        int shownChildren = 0;
+        for (String subCat : activeGroup.subCategories) {
+            int c = snap.countForFilter(subCat);
+            if (c <= 0) continue;
+            shownChildren++;
+            TextView subChip = createSubPill(subCat + " (" + c + ")", subCat.equals(selectedCategory));
+            subChip.setOnClickListener(v -> {
+                selectedCategory = subCat;
+                rebuildCategoryChips();
+                applyFilterNow();
+            });
+            subChipsContainer.addView(subChip, pillMarginRight(Dim.dp(6)));
+        }
+        subChipsScroll.setVisibility(shownChildren > 0 ? View.VISIBLE : View.GONE);
+    }
+
+    private TextView createSubPill(String text, boolean selected) {
+        TextView btn = new TextView(activity);
+        btn.setText(text);
+        btn.setTextSize(11.5f);
+        btn.setSingleLine(true);
+        btn.setTypeface(Typeface.DEFAULT_BOLD);
+        btn.setPadding(Dim.dp(9), Dim.dp(4), Dim.dp(9), Dim.dp(4));
+        updatePillAppearance(btn, selected);
+        return btn;
     }
 
     private void toggleBrowseMode() {

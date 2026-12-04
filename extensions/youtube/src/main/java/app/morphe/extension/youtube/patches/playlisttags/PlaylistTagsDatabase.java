@@ -38,7 +38,7 @@ import app.morphe.extension.youtube.patches.utils.requests.PlaylistCatalogReques
 public final class PlaylistTagsDatabase extends SQLiteOpenHelper {
 
     private static final String DB_NAME = "morphe_playlist_tags.db";
-    private static final int DB_VERSION = 1;
+    private static final int DB_VERSION = 2;
 
     public static final int SORT_DEFAULT = 0;
     public static final int SORT_LONGEST = 1;
@@ -137,6 +137,7 @@ public final class PlaylistTagsDatabase extends SQLiteOpenHelper {
         public final Map<String, Integer> categoryCounts;
         public final List<ChannelSummary> channels;
         public final List<String> customTagNames;
+        public final Set<String> customTagSet;
 
         Snapshot(PlaylistMeta meta,
                  List<TaggedVideo> allVideos,
@@ -148,6 +149,25 @@ public final class PlaylistTagsDatabase extends SQLiteOpenHelper {
             this.categoryCounts = categoryCounts;
             this.channels = channels;
             this.customTagNames = customTagNames;
+            this.customTagSet = new LinkedHashSet<>(customTagNames);
+        }
+
+        public int countForFilter(String filterKey) {
+            if (filterKey == null || filterKey.isEmpty() || PlaylistCategorizer.CATEGORY_ALL.equals(filterKey)) {
+                return allVideos.size();
+            }
+            if (!filterKey.startsWith(PlaylistCategorizer.GROUP_PREFIX)) {
+                Integer c = categoryCounts.get(filterKey);
+                return c == null ? 0 : c;
+            }
+            int count = 0;
+            for (int i = 0, len = allVideos.size(); i < len; i++) {
+                TaggedVideo v = allVideos.get(i);
+                if (PlaylistCategorizer.matchesFilter(filterKey, v.effectiveCategory, v.customTags, customTagSet)) {
+                    count++;
+                }
+            }
+            return count;
         }
 
         public List<TaggedVideo> filterVideos(String query,
@@ -167,8 +187,8 @@ public final class PlaylistTagsDatabase extends SQLiteOpenHelper {
                 if (hasChannelFilter && !selectedChannelKey.equals(v.channelKey)) {
                     continue;
                 }
-                if (!filterAll && !selectedCategoryOrTag.equals(v.effectiveCategory)
-                        && !containsIgnoreCase(v.customTags, selectedCategoryOrTag)) {
+                if (!filterAll && !PlaylistCategorizer.matchesFilter(
+                        selectedCategoryOrTag, v.effectiveCategory, v.customTags, customTagSet)) {
                     continue;
                 }
                 if (durationFilter == DURATION_SHORT_UNDER_5M && (v.lengthSeconds <= 0 || v.lengthSeconds >= 300)) {
@@ -211,7 +231,8 @@ public final class PlaylistTagsDatabase extends SQLiteOpenHelper {
             List<ChannelSummary> out = new ArrayList<>(channels.size());
             for (int i = 0, len = channels.size(); i < len; i++) {
                 ChannelSummary c = channels.get(i);
-                if (!filterAll && !selectedCategoryOrTag.equals(c.effectiveCategory)) {
+                if (!filterAll && !PlaylistCategorizer.matchesFilter(
+                        selectedCategoryOrTag, c.effectiveCategory, Collections.emptyList(), customTagSet)) {
                     continue;
                 }
                 if (terms.length > 0) {
@@ -302,7 +323,37 @@ public final class PlaylistTagsDatabase extends SQLiteOpenHelper {
 
     @Override
     public void onUpgrade(SQLiteDatabase db, int oldVersion, int newVersion) {
-        // Initial schema version 1.
+        if (oldVersion < 2) {
+            reclassifyAllVideos(db);
+        }
+    }
+
+    private static void reclassifyAllVideos(SQLiteDatabase db) {
+        List<String[]> updates = new ArrayList<>();
+        try (Cursor c = db.rawQuery("SELECT playlist_id, video_id, title, channel_name FROM playlist_videos", null)) {
+            while (c.moveToNext()) {
+                String pid = safeStr(c.getString(0));
+                String vid = safeStr(c.getString(1));
+                String title = safeStr(c.getString(2));
+                String ch = safeStr(c.getString(3));
+                String newAuto = PlaylistCategorizer.categorizeVideo(title, ch);
+                updates.add(new String[]{newAuto, pid, vid});
+            }
+        }
+        if (updates.isEmpty()) return;
+        db.beginTransactionNonExclusive();
+        try {
+            ContentValues cv = new ContentValues();
+            for (int i = 0, len = updates.size(); i < len; i++) {
+                String[] u = updates.get(i);
+                cv.clear();
+                cv.put("auto_category", u[0]);
+                db.update("playlist_videos", cv, "playlist_id=? AND video_id=?", new String[]{u[1], u[2]});
+            }
+            db.setTransactionSuccessful();
+        } finally {
+            db.endTransaction();
+        }
     }
 
     public void upsertPage(String playlistId,
@@ -467,6 +518,10 @@ public final class PlaylistTagsDatabase extends SQLiteOpenHelper {
                         + "FROM playlist_videos WHERE playlist_id=? ORDER BY position ASC",
                 new String[]{playlistId})) {
             while (c.moveToNext()) {
+                String storedAuto = safeStr(c.getString(10));
+                String resolvedAuto = (storedAuto.isEmpty() || PlaylistCategorizer.CATEGORY_OTHER.equals(storedAuto))
+                        ? PlaylistCategorizer.categorizeVideo(safeStr(c.getString(2)), safeStr(c.getString(4)))
+                        : storedAuto;
                 RawRow row = new RawRow(
                         safeStr(c.getString(0)),
                         c.getInt(1),
@@ -478,7 +533,7 @@ public final class PlaylistTagsDatabase extends SQLiteOpenHelper {
                         safeStr(c.getString(7)),
                         c.getLong(8),
                         safeStr(c.getString(9)),
-                        safeStr(c.getString(10))
+                        resolvedAuto
                 );
                 rawRows.add(row);
                 if (!row.channelKey.isEmpty() && !PlaylistCategorizer.CATEGORY_OTHER.equals(row.autoCategory)) {
@@ -741,13 +796,6 @@ public final class PlaylistTagsDatabase extends SQLiteOpenHelper {
             if (!lowerText.contains(term)) return false;
         }
         return true;
-    }
-
-    private static boolean containsIgnoreCase(List<String> list, String target) {
-        for (int i = 0, len = list.size(); i < len; i++) {
-            if (list.get(i).equalsIgnoreCase(target)) return true;
-        }
-        return false;
     }
 
     public static List<String> parseCustomTags(@Nullable String raw) {
