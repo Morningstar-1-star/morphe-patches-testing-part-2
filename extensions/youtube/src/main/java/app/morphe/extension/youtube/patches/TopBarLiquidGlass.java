@@ -331,13 +331,15 @@ public final class TopBarLiquidGlass {
             if (b.width() <= 0 || b.height() <= 0) {
                 return;
             }
+            View host = hostRef.get();
+            final int padTop = host != null ? Math.max(0, host.getPaddingTop()) : 0;
             final float marginH = Dim.dp(8);
             final float marginV = Dim.dp(4);
-            final float radius = Dim.dp(20);
-            cardRect.set(b.left + marginH, b.top + marginV, b.right - marginH, b.bottom - marginV);
+            cardRect.set(b.left + marginH, b.top + padTop + marginV, b.right - marginH, b.bottom - marginV);
             if (cardRect.width() <= 0 || cardRect.height() <= 0) {
                 return;
             }
+            final float radius = Math.min(Dim.dp(20), cardRect.height() * 0.45f);
 
             if (cardRect.width() != lastW || cardRect.height() != lastH) {
                 lastW = cardRect.width();
@@ -362,7 +364,6 @@ public final class TopBarLiquidGlass {
                         Shader.TileMode.CLAMP));
             }
 
-            View host = hostRef.get();
             if (backdrop != null && host != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
                     && canvas.isHardwareAccelerated() && !GlassBackdrop.isRecording()) {
                 try {
