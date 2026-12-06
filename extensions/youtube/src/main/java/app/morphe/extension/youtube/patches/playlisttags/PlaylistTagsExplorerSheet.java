@@ -852,7 +852,7 @@ public final class PlaylistTagsExplorerSheet {
             url = "https://www.youtube.com/watch?v=" + video.videoId + "&list=" + playlistId;
         }
         dismissSheet();
-        Utils.runOnMainThreadDelayed(() -> LoadVideoPatch.openVideoIntent(url, false), DIALOG_ANIM_MS);
+        Utils.runOnMainThreadDelayed(() -> LoadVideoPatch.openUrl(url, false), DIALOG_ANIM_MS);
     }
 
     private void onListItemLongClick(int position) {
@@ -878,20 +878,11 @@ public final class PlaylistTagsExplorerSheet {
     }
 
     private void showVideoActionDialog(TaggedVideo video) {
-        Pair<Dialog, LinearLayout> dlgPair = CustomDialog.create(
-                activity,
-                video.title,
-                video.channelName + " • " + video.effectiveCategory,
-                null,
-                null,
-                null,
-                () -> {},
-                null,
-                null,
-                false
-        );
-        Dialog dlg = dlgPair.first;
-        LinearLayout root = dlgPair.second;
+        CustomDialog dlg = new CustomDialog.Builder(activity)
+                .setTitle(video.title)
+                .setMessage(video.channelName + " • " + video.effectiveCategory)
+                .setCancelButton()
+                .build();
 
         LinearLayout actions = new LinearLayout(activity);
         actions.setOrientation(LinearLayout.VERTICAL);
@@ -940,9 +931,7 @@ public final class PlaylistTagsExplorerSheet {
             Utils.showSnackbarShort(str("morphe_share_copy_link_button_success"));
         }));
 
-        // Insert actions right before bottom button bar cleanly.
-        int insertIndex = Math.max(0, root.getChildCount() - 1);
-        root.addView(actions, insertIndex);
+        dlg.addContent(actions);
         dlg.show();
     }
 
@@ -953,26 +942,19 @@ public final class PlaylistTagsExplorerSheet {
                 EditText customInput = CustomDialog.createEditText(activity);
                 customInput.setHint(str("morphe_playlist_tags_custom_hint"));
 
-                Pair<Dialog, LinearLayout> dlgPair = CustomDialog.create(
-                        activity,
-                        title,
-                        str("morphe_playlist_tags_pick_or_type"),
-                        customInput,
-                        str("morphe_playlist_tags_apply"),
-                        () -> {
+                CustomDialog dlg = new CustomDialog.Builder(activity)
+                        .setTitle(title)
+                        .setMessage(str("morphe_playlist_tags_pick_or_type"))
+                        .setEditText(customInput)
+                        .setOkButton(str("morphe_playlist_tags_apply"), () -> {
                             String typed = customInput.getText() == null ? "" : customInput.getText().toString().trim();
                             if (!typed.isEmpty()) {
                                 onSelected.accept(typed);
                             }
-                        },
-                        () -> {},
-                        str("morphe_playlist_tags_reset_auto"),
-                        () -> onSelected.accept(""),
-                        true
-                );
-
-                Dialog dlg = dlgPair.first;
-                LinearLayout root = dlgPair.second;
+                        })
+                        .setCancelButton()
+                        .setNeutralButton(str("morphe_playlist_tags_reset_auto"), () -> onSelected.accept(""))
+                        .build();
 
                 ScrollView scroll = new ScrollView(activity);
                 LinearLayout list = new LinearLayout(activity);
@@ -989,8 +971,7 @@ public final class PlaylistTagsExplorerSheet {
                 LinearLayout.LayoutParams scrollLp = new LinearLayout.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT, Dim.pctHeight(34));
                 scrollLp.bottomMargin = Dim.dp8;
-                int insertAt = Math.max(0, root.getChildCount() - 1);
-                root.addView(scroll, insertAt, scrollLp);
+                dlg.addContent(scroll, scrollLp);
                 dlg.show();
             });
         });
@@ -1001,26 +982,20 @@ public final class PlaylistTagsExplorerSheet {
         input.setHint(str("morphe_playlist_tags_custom_tags_hint"));
         input.setText(PlaylistTagsDatabase.joinUniqueTags(video.customTags));
 
-        Pair<Dialog, LinearLayout> pair = CustomDialog.create(
-                activity,
-                str("morphe_playlist_tags_edit_custom_tags"),
-                str("morphe_playlist_tags_comma_separated"),
-                input,
-                str("morphe_playlist_tags_apply"),
-                () -> {
+        new CustomDialog.Builder(activity)
+                .setTitle(str("morphe_playlist_tags_edit_custom_tags"))
+                .setMessage(str("morphe_playlist_tags_comma_separated"))
+                .setEditText(input)
+                .setOkButton(str("morphe_playlist_tags_apply"), () -> {
                     String raw = input.getText() == null ? "" : input.getText().toString();
                     List<String> tags = PlaylistTagsDatabase.parseCustomTags(raw);
                     Utils.runOnBackgroundThread(() -> {
                         db.setVideoCustomTags(video.videoId, tags);
                         reloadSnapshotOnMainThread();
                     });
-                },
-                () -> {},
-                null,
-                null,
-                false
-        );
-        pair.first.show();
+                })
+                .setCancelButton()
+                .show();
     }
 
     private void showBackupDialog() {
@@ -1042,13 +1017,11 @@ public final class PlaylistTagsExplorerSheet {
         } catch (Exception ignored) {
         }
 
-        Pair<Dialog, LinearLayout> pair = CustomDialog.create(
-                activity,
-                str("morphe_playlist_tags_backup_title"),
-                str("morphe_playlist_tags_backup_desc"),
-                pasteBox,
-                str("morphe_playlist_tags_restore"),
-                () -> {
+        new CustomDialog.Builder(activity)
+                .setTitle(str("morphe_playlist_tags_backup_title"))
+                .setMessage(str("morphe_playlist_tags_backup_desc"))
+                .setEditText(pasteBox)
+                .setOkButton(str("morphe_playlist_tags_restore"), () -> {
                     String json = pasteBox.getText() == null ? "" : pasteBox.getText().toString().trim();
                     if (json.isEmpty()) return;
                     Utils.runOnBackgroundThread(() -> {
@@ -1064,10 +1037,9 @@ public final class PlaylistTagsExplorerSheet {
                                     Utils.showSnackbarShort(str("morphe_playlist_tags_invalid_backup")));
                         }
                     });
-                },
-                () -> {},
-                str("morphe_playlist_tags_export"),
-                () -> Utils.runOnBackgroundThread(() -> {
+                })
+                .setCancelButton()
+                .setNeutralButton(str("morphe_playlist_tags_export"), () -> Utils.runOnBackgroundThread(() -> {
                     try {
                         String json = db.exportOverridesJson();
                         Utils.runOnMainThread(() -> {
@@ -1077,10 +1049,8 @@ public final class PlaylistTagsExplorerSheet {
                     } catch (Exception ex) {
                         Logger.printException(() -> "exportOverridesJson failure", ex);
                     }
-                }),
-                true
-        );
-        pair.first.show();
+                }))
+                .show();
     }
 
     private TextView createDialogOptionRow(String label, Runnable onClick) {
@@ -1426,20 +1396,11 @@ public final class PlaylistTagsExplorerSheet {
             Utils.showSnackbarShort(str("morphe_playlist_tags_empty"));
             return;
         }
-        Pair<Dialog, LinearLayout> dlgPair = CustomDialog.create(
-                activity,
-                str("morphe_playlist_tags_cleanup_title"),
-                str("morphe_playlist_tags_cleanup_desc"),
-                null,
-                null,
-                null,
-                () -> {},
-                null,
-                null,
-                false
-        );
-        Dialog dlg = dlgPair.first;
-        LinearLayout root = dlgPair.second;
+        CustomDialog dlg = new CustomDialog.Builder(activity)
+                .setTitle(str("morphe_playlist_tags_cleanup_title"))
+                .setMessage(str("morphe_playlist_tags_cleanup_desc"))
+                .setCancelButton()
+                .build();
 
         LinearLayout actions = new LinearLayout(activity);
         actions.setOrientation(LinearLayout.VERTICAL);
@@ -1462,7 +1423,7 @@ public final class PlaylistTagsExplorerSheet {
                     }));
         }
 
-        root.addView(actions);
+        dlg.addContent(actions);
         dlg.show();
     }
 
@@ -1477,13 +1438,10 @@ public final class PlaylistTagsExplorerSheet {
         input.setHintTextColor(withAlpha(ThemeUtils.getDialogTextColor(), 130));
         input.setPadding(Dim.dp12, Dim.dp8, Dim.dp12, Dim.dp8);
 
-        Pair<Dialog, LinearLayout> dlgPair = CustomDialog.create(
-                activity,
-                str(fromStart ? "morphe_playlist_tags_cleanup_first_n" : "morphe_playlist_tags_cleanup_last_n"),
-                null,
-                input,
-                str("morphe_playlist_tags_apply"),
-                () -> {
+        new CustomDialog.Builder(activity)
+                .setTitle(str(fromStart ? "morphe_playlist_tags_cleanup_first_n" : "morphe_playlist_tags_cleanup_last_n"))
+                .setEditText(input)
+                .setOkButton(str("morphe_playlist_tags_apply"), () -> {
                     String raw = input.getText().toString().trim();
                     if (raw.isEmpty()) return;
                     int count;
@@ -1499,13 +1457,9 @@ public final class PlaylistTagsExplorerSheet {
                             ? new java.util.ArrayList<>(snap.allVideos.subList(0, n))
                             : new java.util.ArrayList<>(snap.allVideos.subList(total - n, total));
                     confirmBatchRemove(sub);
-                },
-                () -> {},
-                null,
-                null,
-                false
-        );
-        dlgPair.first.show();
+                })
+                .setCancelButton()
+                .show();
     }
 
     private void confirmBatchRemove(List<TaggedVideo> targets) {
@@ -1513,19 +1467,12 @@ public final class PlaylistTagsExplorerSheet {
         String label = titleView != null && titleView.getText() != null
                 ? titleView.getText().toString()
                 : getDefaultPlaylistLabel(playlistId);
-        Pair<Dialog, LinearLayout> dlgPair = CustomDialog.create(
-                activity,
-                str("morphe_playlist_tags_cleanup_title"),
-                str("morphe_playlist_tags_cleanup_confirm", String.valueOf(targets.size()), label),
-                null,
-                str("morphe_playlist_tags_apply"),
-                () -> executeBatchRemove(targets),
-                () -> {},
-                null,
-                null,
-                false
-        );
-        dlgPair.first.show();
+        new CustomDialog.Builder(activity)
+                .setTitle(str("morphe_playlist_tags_cleanup_title"))
+                .setMessage(str("morphe_playlist_tags_cleanup_confirm", String.valueOf(targets.size()), label))
+                .setOkButton(str("morphe_playlist_tags_apply"), () -> executeBatchRemove(targets))
+                .setCancelButton()
+                .show();
     }
 
     private void executeBatchRemove(List<TaggedVideo> targets) {

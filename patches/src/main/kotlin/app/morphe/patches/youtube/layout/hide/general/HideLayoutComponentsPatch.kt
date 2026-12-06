@@ -188,7 +188,6 @@ val hideLayoutComponentsPatch = patch(
             SwitchPreference("morphe_comment_replies_inbox", summary = true),
             NonInteractivePreference(
                 "morphe_open_comment_replies",
-                summary = true,
                 tag = "app.morphe.extension.youtube.settings.preference.SavedCommentRepliesPreference",
                 selectable = true
             ),

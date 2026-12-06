@@ -364,22 +364,15 @@ public final class CommentTagsSheet {
 
     private void showCommentDetailDialog(CommentItem item) {
         String title = item.author.isEmpty() ? str("morphe_comment_tags_sheet_title") : item.author;
-        Pair<Dialog, LinearLayout> dlgPair = CustomDialog.create(
-                context,
-                title,
-                item.body,
-                null,
-                str("morphe_comment_tags_copy"),
-                () -> {
+        new CustomDialog.Builder(context)
+                .setTitle(title)
+                .setMessage(item.body)
+                .setOkButton(str("morphe_comment_tags_copy"), () -> {
                     Utils.setClipboard(item.body);
                     Utils.showSnackbarShort(str("morphe_comment_tags_copied"));
-                },
-                () -> {},
-                null,
-                null,
-                false
-        );
-        dlgPair.first.show();
+                })
+                .setCancelButton()
+                .show();
     }
 
     private TextView createPill(String text, boolean selected) {
