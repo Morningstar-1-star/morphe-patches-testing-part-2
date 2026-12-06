@@ -177,7 +177,10 @@ public class Settings extends SharedYouTubeSettings {
     public static final BooleanSetting HIDE_ACCOUNT_MENU_BADGES = new BooleanSetting("morphe_hide_account_menu_badges", FALSE);
     public static final BooleanSetting HIDE_ACCOUNT_MENU_DOWNLOADS = new BooleanSetting("morphe_hide_account_menu_downloads", FALSE);
     public static final BooleanSetting HIDE_ACCOUNT_MENU_LIKED_VIDEOS = new BooleanSetting("morphe_hide_account_menu_liked_videos", FALSE);
+    public static final BooleanSetting HIDE_ACCOUNT_MENU_MIXES = new BooleanSetting("morphe_hide_account_menu_mixes", FALSE);
+    public static final BooleanSetting HIDE_ACCOUNT_MENU_PLAYLISTS = new BooleanSetting("morphe_hide_account_menu_playlists", FALSE);
     public static final BooleanSetting HIDE_ACCOUNT_MENU_WATCH_LATER = new BooleanSetting("morphe_hide_account_menu_watch_later", FALSE);
+    public static final BooleanSetting HIDE_ACCOUNT_MENU_YOUR_VIDEOS = new BooleanSetting("morphe_hide_account_menu_your_videos", FALSE);
     public static final BooleanSetting HIDE_ACCOUNT_MENU_PRIVACY_TOS_FOOTER = new BooleanSetting("morphe_hide_account_menu_privacy_tos_footer", FALSE);
     public static final BooleanSetting HIDE_ALBUM_CARDS = new BooleanSetting("morphe_hide_album_cards", FALSE, true);
     public static final BooleanSetting HIDE_ARTIST_CARDS = new BooleanSetting("morphe_hide_artist_cards", FALSE);
@@ -187,6 +190,14 @@ public class Settings extends SharedYouTubeSettings {
     public static final EnumSetting<ExpandableCardStyle> HIDE_EXPANDABLE_CARD = new EnumSetting<>("morphe_hide_expandable_card", ExpandableCardStyle.HIDE_ALL);
     public static final BooleanSetting HIDE_FEED_FLYOUT_MENU = new BooleanSetting("morphe_hide_feed_flyout_menu", FALSE);
     public static final StringSetting  HIDE_FEED_FLYOUT_MENU_FILTER_STRINGS = new StringSetting("morphe_hide_feed_flyout_menu_filter_strings", "", true, parent(HIDE_FEED_FLYOUT_MENU));
+    public static final BooleanSetting HIDE_FEED_FLYOUT_PLAY_ON_DEVICE = new BooleanSetting("morphe_hide_feed_flyout_play_on_device", FALSE);
+    public static final BooleanSetting HIDE_FEED_FLYOUT_REPORT = new BooleanSetting("morphe_hide_feed_flyout_report", FALSE);
+    public static final BooleanSetting HIDE_FEED_FLYOUT_DOWNLOAD = new BooleanSetting("morphe_hide_feed_flyout_download", FALSE);
+    public static final BooleanSetting HIDE_FEED_FLYOUT_SHARE = new BooleanSetting("morphe_hide_feed_flyout_share", FALSE);
+    public static final BooleanSetting HIDE_FEED_FLYOUT_NOT_INTERESTED = new BooleanSetting("morphe_hide_feed_flyout_not_interested", FALSE);
+    public static final BooleanSetting HIDE_FEED_FLYOUT_DONT_RECOMMEND_CHANNEL = new BooleanSetting("morphe_hide_feed_flyout_dont_recommend_channel", FALSE);
+    public static final BooleanSetting HIDE_FEED_FLYOUT_SAVE_TO_WATCH_LATER = new BooleanSetting("morphe_hide_feed_flyout_save_to_watch_later", FALSE);
+    public static final BooleanSetting HIDE_FEED_FLYOUT_SAVE_TO_PLAYLIST = new BooleanSetting("morphe_hide_feed_flyout_save_to_playlist", FALSE);
     public static final BooleanSetting HIDE_FLOATING_MICROPHONE_BUTTON = new BooleanSetting("morphe_hide_floating_microphone_button", TRUE, true);
     public static final BooleanSetting HIDE_GET_PREMIUM_BUTTON = new BooleanSetting("morphe_hide_get_premium_button", FALSE);
     public static final BooleanSetting HIDE_HANDLE = new BooleanSetting("morphe_hide_handle", FALSE);
