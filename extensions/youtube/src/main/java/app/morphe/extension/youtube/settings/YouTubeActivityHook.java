@@ -32,6 +32,7 @@ import app.morphe.extension.shared.settings.BaseActivityHook;
 import app.morphe.extension.shared.settings.SharedYouTubeSettings;
 import app.morphe.extension.shared.settings.preference.AbstractPreferenceFragment;
 import app.morphe.extension.shared.spoof.SpoofAppVersionPatch;
+import app.morphe.extension.youtube.patches.NightModeOverlay;
 import app.morphe.extension.youtube.patches.VersionCheckPatch;
 import app.morphe.extension.youtube.settings.preference.YouTubePreferenceFragment;
 import app.morphe.extension.youtube.settings.search.YouTubeSearchViewController;
@@ -70,6 +71,7 @@ public class YouTubeActivityHook extends BaseActivityHook {
      */
     public static void initialize(Activity parentActivity) {
         BaseActivityHook.initialize(new YouTubeActivityHook(), parentActivity);
+        NightModeOverlay.attach(parentActivity);
     }
 
     /**

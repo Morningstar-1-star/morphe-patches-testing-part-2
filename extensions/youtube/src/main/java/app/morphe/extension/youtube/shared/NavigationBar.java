@@ -37,6 +37,7 @@ import app.morphe.extension.shared.Utils;
 import app.morphe.extension.shared.patches.components.ContextInterface;
 import app.morphe.extension.shared.spoof.SpoofAppVersionPatch;
 import app.morphe.extension.youtube.patches.ClassicSubscriptionsLayoutPatch;
+import app.morphe.extension.youtube.patches.TopBarLiquidGlass;
 import app.morphe.extension.youtube.patches.VersionCheckPatch;
 import app.morphe.extension.youtube.patches.ghostplay.GhostPlayPatch;
 import app.morphe.extension.youtube.patches.ghostplay.GhostPlayToolbarButton;
@@ -138,6 +139,8 @@ public final class NavigationBar {
         }
 
         toolbarResultsRef = new WeakReference<>(toolbar);
+
+        TopBarLiquidGlass.attach(layout);
 
         if (GhostPlayPatch.isPatchIncluded()) {
             GhostPlayToolbarButton.attachToToolbar(layout);

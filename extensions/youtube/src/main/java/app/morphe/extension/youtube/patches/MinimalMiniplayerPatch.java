@@ -1598,6 +1598,7 @@ public final class MinimalMiniplayerPatch {
         if (glass != null && glassContainerRef.get() == container) return glass;
 
         glass = new GlassCapsuleDrawable(container, GLASS_HOST, GLASS_OPACITY_SCALE);
+        glass.setLiquidGlass(Settings.NAVIGATION_BAR_LIQUID_GLASS.get());
         glassRef = new WeakReference<>(glass);
         glassContainerRef = new WeakReference<>(container);
         glassOriginalBackground = null;

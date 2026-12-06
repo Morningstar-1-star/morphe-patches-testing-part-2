@@ -523,12 +523,12 @@ public final class MiniplayerPatch {
         public boolean isAvailable() {
             MiniplayerType type = Settings.MINIPLAYER_TYPE.get();
             return (type == MINIMAL_BAR || type == MINIMAL_BAR_2)
-                    && Settings.NAVIGATION_BAR_GLASS.get();
+                    && (Settings.NAVIGATION_BAR_GLASS.get() || Settings.NAVIGATION_BAR_LIQUID_GLASS.get());
         }
 
         @Override
         public List<Setting<?>> getParentSettings() {
-            return List.of(Settings.MINIPLAYER_TYPE, Settings.NAVIGATION_BAR_GLASS);
+            return List.of(Settings.MINIPLAYER_TYPE, Settings.NAVIGATION_BAR_GLASS, Settings.NAVIGATION_BAR_LIQUID_GLASS);
         }
     }
 

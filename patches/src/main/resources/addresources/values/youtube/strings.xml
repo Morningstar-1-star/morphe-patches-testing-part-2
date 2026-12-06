@@ -744,6 +744,10 @@ To access Settings, enable the Settings button via Navigation → Toolbar → Sh
     <string name="morphe_navigation_bar_animations_title">Enable navigation bar animations</string>
     <string name="morphe_navigation_bar_animations_summary">Animates transitions when switching between tabs</string>
     <string name="morphe_navigation_bar_glass_summary">Shows the navigation bar as a floating, rounded, translucent capsule. Not available with the Opaque navigation bar style</string>
+    <string name="morphe_navigation_bar_liquid_glass_title">Liquid Glass navigation bar</string>
+    <string name="morphe_navigation_bar_liquid_glass_summary">Adds iOS-style monochrome Light/Dark Liquid Glass specular rim refraction and elastic spring pill animation</string>
+    <string name="morphe_top_bar_liquid_glass_title">Liquid Glass upper bar</string>
+    <string name="morphe_top_bar_liquid_glass_summary">Applies matching Light/Dark monochrome Liquid Glass styling to the top toolbar and filter chip tabs</string>
     <string name="morphe_navigation_bar_glass_bottom_margin_title">Glass navigation bar bottom margin</string>
     <string name="morphe_navigation_bar_glass_bottom_margin_summary">Adjust the space between the glass navigation bar and the bottom of the screen or the system navigation</string>
     <string name="morphe_navigation_bar_glass_edge_title">Glass navigation bar edge</string>
@@ -1831,6 +1835,14 @@ To show the \'Audio Track\' menu, change \'Spoof video streams\' to any client e
     <!-- layout.theme.themePatch -->
     <string name="morphe_gradient_loading_screen_title">Enable gradient loading screen</string>
     <string name="morphe_gradient_loading_screen_summary">Shows a gradient background on the loading screen instead of a solid color</string>
+    <string name="morphe_night_mode_screen_title">Night mode dimmer</string>
+    <string name="morphe_night_mode_screen_summary">Dim screen lights below system minimum brightness with an optional warm filter</string>
+    <string name="morphe_night_mode_title">Enable night mode dimmer</string>
+    <string name="morphe_night_mode_summary">Applies a touch-through screen dimmer overlay across feeds, menus, and video playback</string>
+    <string name="morphe_night_mode_intensity_title">Dim intensity</string>
+    <string name="morphe_night_mode_intensity_summary">How strongly night mode darkens the screen (5% to 85%)</string>
+    <string name="morphe_night_mode_warm_title">Warm night tint</string>
+    <string name="morphe_night_mode_warm_summary">Adds a gentle amber tint to reduce blue light glare at night</string>
     <string name="morphe_seekbar_custom_color_title">Enable custom seekbar color</string>
     <string name="morphe_seekbar_custom_color_invalid">Invalid seekbar color value</string>
     <string name="morphe_seekbar_custom_color_accent_title">Seekbar accent color</string>

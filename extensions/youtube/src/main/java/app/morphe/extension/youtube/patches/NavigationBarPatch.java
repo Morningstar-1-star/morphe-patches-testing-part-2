@@ -174,7 +174,8 @@ public final class NavigationBarPatch {
     private static final NavigationBarStyle NAVIGATION_BAR_STYLE = !isPatchIncluded()
             ? NavigationBarStyle.DEFAULT
             : Settings.NAVIGATION_BAR_STYLE.get() == NavigationBarStyle.DEFAULT
-                    && Settings.NAVIGATION_BAR_GLASS.get() && !Settings.HIDE_NAVIGATION_BAR.get()
+                    && (Settings.NAVIGATION_BAR_GLASS.get() || Settings.NAVIGATION_BAR_LIQUID_GLASS.get())
+                    && !Settings.HIDE_NAVIGATION_BAR.get()
                     ? NavigationBarStyle.TRANSLUCENT
                     : Settings.NAVIGATION_BAR_STYLE.get();
 
@@ -187,7 +188,8 @@ public final class NavigationBarPatch {
      * where the window is drawn behind them, see {@link #isNavigationBarBehindSystemButtons(boolean)}.
      */
     private static final boolean PAGES_BEHIND_GLASS_NAVIGATION_BAR = isPatchIncluded()
-            && Settings.NAVIGATION_BAR_GLASS.get() && !Settings.HIDE_NAVIGATION_BAR.get()
+            && (Settings.NAVIGATION_BAR_GLASS.get() || Settings.NAVIGATION_BAR_LIQUID_GLASS.get())
+            && !Settings.HIDE_NAVIGATION_BAR.get()
             && NAVIGATION_BAR_STYLE != NavigationBarStyle.OPAQUE;
 
     private static final boolean NARROW_NAVIGATION_BUTTONS = Settings.NARROW_NAVIGATION_BUTTONS.get();

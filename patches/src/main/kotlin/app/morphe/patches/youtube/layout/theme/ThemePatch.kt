@@ -42,6 +42,9 @@ import app.morphe.patches.shared.misc.litho.filter.addLithoFilter
 import app.morphe.patches.shared.misc.settings.preference.BasePreference
 import app.morphe.patches.shared.misc.settings.preference.InputType
 import app.morphe.patches.shared.misc.settings.preference.ListPreference
+import app.morphe.patches.shared.misc.settings.preference.NonInteractivePreference
+import app.morphe.patches.shared.misc.settings.preference.PreferenceScreenPreference
+import app.morphe.patches.shared.misc.settings.preference.PreferenceScreenPreference.Sorting
 import app.morphe.patches.shared.misc.settings.preference.SwitchPreference
 import app.morphe.patches.shared.misc.settings.preference.TextPreference
 import app.morphe.patches.shared.misc.settings.preference.noTitleUnsortedPreferenceCategory
@@ -480,7 +483,19 @@ val themePatch = baseThemePatch(
 
         PreferenceScreen.APPEARANCE.addPreferences(
             *colorPreferences,
-            SwitchPreference("morphe_gradient_loading_screen", summary = true)
+            SwitchPreference("morphe_gradient_loading_screen", summary = true),
+            PreferenceScreenPreference(
+                key = "morphe_night_mode_screen",
+                sorting = Sorting.UNSORTED,
+                preferences = setOf(
+                    SwitchPreference("morphe_night_mode", summary = true),
+                    NonInteractivePreference(
+                        key = "morphe_night_mode_intensity",
+                        tag = "app.morphe.extension.shared.settings.preference.SeekBarPreference"
+                    ),
+                    SwitchPreference("morphe_night_mode_warm", summary = true)
+                )
+            )
         )
 
         val preferences = mutableSetOf(
@@ -504,6 +519,12 @@ val themePatch = baseThemePatch(
         // Splash screen is drawn by the system with the theme of the launcher activity, so
         // the activity is handed over as soon as it exists. A patched theme color is
         // already a part of that theme, and no theme is generated to hand over.
+        MainActivityOnCreateFingerprint.method.addInstruction(
+            0,
+            "invoke-static/range { p0 .. p0 }, Lapp/morphe/extension/youtube/patches/NightModeOverlay;" +
+                    "->attach(Landroid/app/Activity;)V"
+        )
+
         if (!usePatchedThemeColor) {
             MainActivityOnCreateFingerprint.method.addInstruction(
                 0,
