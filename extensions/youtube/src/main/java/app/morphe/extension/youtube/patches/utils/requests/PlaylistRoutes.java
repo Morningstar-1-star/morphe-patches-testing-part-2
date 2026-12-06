@@ -205,6 +205,44 @@ public final class PlaylistRoutes {
         return new byte[0];
     }
 
+    public static byte[] batchRemovePlaylistBody(
+            String playlistId,
+            java.util.List<String> setVideoIds,
+            java.util.List<String> fallbackVideoIds
+    ) {
+        try {
+            JSONObject body = getBaseContentJson();
+            body.put("playlistId", playlistId);
+            JSONArray actions = new JSONArray();
+            if (setVideoIds != null) {
+                for (String setVideoId : setVideoIds) {
+                    if (setVideoId == null || setVideoId.isEmpty()) continue;
+                    JSONObject action = new JSONObject();
+                    action.put("action", "ACTION_REMOVE_VIDEO");
+                    action.put("setVideoId", setVideoId);
+                    actions.put(action);
+                }
+            }
+            if (fallbackVideoIds != null) {
+                for (String videoId : fallbackVideoIds) {
+                    if (videoId == null || videoId.isEmpty()) continue;
+                    JSONObject action = new JSONObject();
+                    action.put("action", "ACTION_REMOVE_VIDEO_BY_VIDEO_ID");
+                    action.put("removedVideoId", videoId);
+                    actions.put(action);
+                }
+            }
+            if (actions.length() == 0) {
+                return new byte[0];
+            }
+            body.put("actions", actions);
+            return body.toString().getBytes(StandardCharsets.UTF_8);
+        } catch (JSONException ex) {
+            Logger.printException(() -> "batchRemovePlaylistBody failed", ex);
+        }
+        return new byte[0];
+    }
+
     /**
      * @param predecessorSetVideoId The entry to move the video after,
      *                              or null to move the video to the start of the playlist.

@@ -430,6 +430,18 @@ Info: May not work on live streams"</string>
     <string name="morphe_local_queue_history_empty">No saved queue history yet</string>
     <string name="morphe_local_queue_history_restore">Restore</string>
     <string name="morphe_local_queue_history_play_all">Play all</string>
+    <string name="morphe_save_to_watch_later_redirect_reset_toast">Watch later redirect playlist failed; reset to default Watch later</string>
+    <string name="morphe_playlist_tags_clean">Clean</string>
+    <string name="morphe_playlist_tags_cleanup_title">Batch playlist cleanup</string>
+    <string name="morphe_playlist_tags_cleanup_desc">Safely remove videos from this playlist in batches</string>
+    <string name="morphe_playlist_tags_cleanup_first_n">Remove first N videos…</string>
+    <string name="morphe_playlist_tags_cleanup_last_n">Remove last N videos…</string>
+    <string name="morphe_playlist_tags_cleanup_filtered">Remove currently filtered (%s videos)</string>
+    <string name="morphe_playlist_tags_cleanup_count_hint">Number of videos (e.g. 50)</string>
+    <string name="morphe_playlist_tags_cleanup_confirm">Remove %s videos from %s?</string>
+    <string name="morphe_playlist_tags_cleanup_running">Removing %s videos…</string>
+    <string name="morphe_playlist_tags_cleanup_done">Removed %s videos</string>
+    <string name="morphe_playlist_tags_cleanup_failed">Could not remove videos (check login or playlist permissions)</string>
     <string name="morphe_local_queue_history_restored">Restored queue from history</string>
 
     <!-- interaction.postimages.openPostImagesFullscreenPatch -->

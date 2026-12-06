@@ -55,12 +55,15 @@ import java.util.concurrent.TimeUnit;
 
 import app.morphe.extension.shared.Logger;
 import app.morphe.extension.shared.Utils;
+import app.morphe.extension.shared.innertube.utils.AuthUtils;
 import app.morphe.extension.shared.theme.ThemeUtils;
 import app.morphe.extension.shared.ui.CustomDialog;
 import app.morphe.extension.shared.ui.Dim;
 import app.morphe.extension.shared.ui.SheetBottomDialog;
 import app.morphe.extension.youtube.patches.LocalQueuePatch;
 import app.morphe.extension.youtube.patches.LoadVideoPatch;
+import app.morphe.extension.youtube.patches.utils.requests.EditPlaylistRequest;
+import app.morphe.extension.youtube.patches.utils.requests.GetPlaylistItemsRequest;
 import app.morphe.extension.youtube.patches.playlisttags.PlaylistTagsDatabase.ChannelSummary;
 import app.morphe.extension.youtube.patches.playlisttags.PlaylistTagsDatabase.Snapshot;
 import app.morphe.extension.youtube.patches.playlisttags.PlaylistTagsDatabase.TaggedVideo;
@@ -245,7 +248,11 @@ public final class PlaylistTagsExplorerSheet {
 
         durationBtn = createPillButton(activity, getDurationLabel(), false);
         durationBtn.setOnClickListener(v -> cycleDurationFilter());
-        controlsRow.addView(durationBtn);
+        controlsRow.addView(durationBtn, pillMarginRight(Dim.dp(6)));
+
+        TextView cleanBtn = createPillButton(activity, str("morphe_playlist_tags_clean"), false);
+        cleanBtn.setOnClickListener(v -> showCleanupDialog());
+        controlsRow.addView(cleanBtn);
 
         controlsScroll.addView(controlsRow);
         LinearLayout.LayoutParams controlsLp = new LinearLayout.LayoutParams(
@@ -1411,6 +1418,166 @@ public final class PlaylistTagsExplorerSheet {
             updatePillAppearance(h.categoryPill, ch.isManualOverride);
             h.categoryPill.setOnClickListener(v -> showChannelActionDialog(ch));
         }
+    }
+
+    private void showCleanupDialog() {
+        Snapshot snap = this.snapshot;
+        if (snap == null || snap.allVideos.isEmpty()) {
+            Utils.showSnackbarShort(str("morphe_playlist_tags_empty"));
+            return;
+        }
+        Pair<Dialog, LinearLayout> dlgPair = CustomDialog.create(
+                activity,
+                str("morphe_playlist_tags_cleanup_title"),
+                str("morphe_playlist_tags_cleanup_desc"),
+                null,
+                null,
+                null,
+                () -> {},
+                null,
+                null,
+                false
+        );
+        Dialog dlg = dlgPair.first;
+        LinearLayout root = dlgPair.second;
+
+        LinearLayout actions = new LinearLayout(activity);
+        actions.setOrientation(LinearLayout.VERTICAL);
+        actions.setPadding(0, Dim.dp4, 0, Dim.dp8);
+
+        actions.addView(createDialogOptionRow(str("morphe_playlist_tags_cleanup_first_n"), () -> {
+            dlg.dismiss();
+            promptBatchRemoveCount(true);
+        }));
+        actions.addView(createDialogOptionRow(str("morphe_playlist_tags_cleanup_last_n"), () -> {
+            dlg.dismiss();
+            promptBatchRemoveCount(false);
+        }));
+        if (!channelsMode && isScopedFilterActive() && !filteredVideos.isEmpty()) {
+            final List<TaggedVideo> targets = new java.util.ArrayList<>(filteredVideos);
+            actions.addView(createDialogOptionRow(
+                    str("morphe_playlist_tags_cleanup_filtered", String.valueOf(targets.size())), () -> {
+                        dlg.dismiss();
+                        confirmBatchRemove(targets);
+                    }));
+        }
+
+        root.addView(actions);
+        dlg.show();
+    }
+
+    private void promptBatchRemoveCount(boolean fromStart) {
+        Snapshot snap = this.snapshot;
+        if (snap == null || snap.allVideos.isEmpty()) return;
+
+        final EditText input = new EditText(activity);
+        input.setHint(str("morphe_playlist_tags_cleanup_count_hint"));
+        input.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
+        input.setTextColor(ThemeUtils.getDialogTextColor());
+        input.setHintTextColor(withAlpha(ThemeUtils.getDialogTextColor(), 130));
+        input.setPadding(Dim.dp12, Dim.dp8, Dim.dp12, Dim.dp8);
+
+        Pair<Dialog, LinearLayout> dlgPair = CustomDialog.create(
+                activity,
+                str(fromStart ? "morphe_playlist_tags_cleanup_first_n" : "morphe_playlist_tags_cleanup_last_n"),
+                null,
+                input,
+                str("morphe_playlist_tags_apply"),
+                () -> {
+                    String raw = input.getText().toString().trim();
+                    if (raw.isEmpty()) return;
+                    int count;
+                    try {
+                        count = Integer.parseInt(raw);
+                    } catch (NumberFormatException ignored) {
+                        return;
+                    }
+                    if (count <= 0) return;
+                    int total = snap.allVideos.size();
+                    int n = Math.min(count, total);
+                    List<TaggedVideo> sub = fromStart
+                            ? new java.util.ArrayList<>(snap.allVideos.subList(0, n))
+                            : new java.util.ArrayList<>(snap.allVideos.subList(total - n, total));
+                    confirmBatchRemove(sub);
+                },
+                () -> {},
+                null,
+                null,
+                false
+        );
+        dlgPair.first.show();
+    }
+
+    private void confirmBatchRemove(List<TaggedVideo> targets) {
+        if (targets.isEmpty()) return;
+        String label = titleView != null && titleView.getText() != null
+                ? titleView.getText().toString()
+                : getDefaultPlaylistLabel(playlistId);
+        Pair<Dialog, LinearLayout> dlgPair = CustomDialog.create(
+                activity,
+                str("morphe_playlist_tags_cleanup_title"),
+                str("morphe_playlist_tags_cleanup_confirm", String.valueOf(targets.size()), label),
+                null,
+                str("morphe_playlist_tags_apply"),
+                () -> executeBatchRemove(targets),
+                () -> {},
+                null,
+                null,
+                false
+        );
+        dlgPair.first.show();
+    }
+
+    private void executeBatchRemove(List<TaggedVideo> targets) {
+        if (AuthUtils.isNotLoggedIn()) {
+            Utils.showSnackbarShort(str("morphe_queue_manager_check_failed_auth"));
+            return;
+        }
+        Utils.showSnackbarShort(str("morphe_playlist_tags_cleanup_running", String.valueOf(targets.size())));
+        Utils.runOnBackgroundThread(() -> {
+            try {
+                java.util.Map<String, String> headers = AuthUtils.getRequestHeader();
+                java.util.Map<String, String> idToSetId = GetPlaylistItemsRequest.fetchVideoIds(playlistId, headers);
+                java.util.List<String> setIds = new java.util.ArrayList<>();
+                java.util.List<String> fallbackVideoIds = new java.util.ArrayList<>();
+                for (TaggedVideo tv : targets) {
+                    String setId = idToSetId != null ? idToSetId.get(tv.videoId) : null;
+                    if (setId != null && !setId.isEmpty()) {
+                        setIds.add(setId);
+                    } else {
+                        fallbackVideoIds.add(tv.videoId);
+                    }
+                }
+                int removed = 0;
+                final int batchSize = 50;
+                for (int i = 0; i < setIds.size(); i += batchSize) {
+                    List<String> slice = setIds.subList(i, Math.min(i + batchSize, setIds.size()));
+                    if (EditPlaylistRequest.batchRemove(playlistId, slice, null, headers)) {
+                        removed += slice.size();
+                    }
+                }
+                for (int i = 0; i < fallbackVideoIds.size(); i += batchSize) {
+                    List<String> slice = fallbackVideoIds.subList(i, Math.min(i + batchSize, fallbackVideoIds.size()));
+                    if (EditPlaylistRequest.batchRemove(playlistId, null, slice, headers)) {
+                        removed += slice.size();
+                    }
+                }
+                final int finalRemoved = removed;
+                Utils.runOnMainThread(() -> {
+                    if (finalRemoved > 0) {
+                        Utils.showSnackbarShort(str("morphe_playlist_tags_cleanup_done", String.valueOf(finalRemoved)));
+                        if (isUiActive()) {
+                            startSync(false);
+                        }
+                    } else {
+                        Utils.showSnackbarShort(str("morphe_playlist_tags_cleanup_failed"));
+                    }
+                });
+            } catch (Exception ex) {
+                Logger.printException(() -> "executeBatchRemove failure", ex);
+                Utils.runOnMainThread(() -> Utils.showSnackbarShort(str("morphe_playlist_tags_cleanup_failed")));
+            }
+        });
     }
 
     private static final class VideoHolder {
