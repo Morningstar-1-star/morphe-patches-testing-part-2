@@ -1828,7 +1828,9 @@ public final class LayoutComponentsFilter extends Filter {
      * Injection point.
      */
     public static boolean hideInRelatedVideos(boolean original) {
-        return !Settings.HIDE_FILTER_BAR_IN_RELATED_VIDEOS.get() && original;
+        return !Settings.HIDE_FILTER_BAR_IN_RELATED_VIDEOS.get()
+                && !Settings.RESTORE_OLD_RELATED_VIDEO_OVERLAY.get()
+                && original;
     }
 
     /**

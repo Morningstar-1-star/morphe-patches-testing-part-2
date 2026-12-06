@@ -385,6 +385,8 @@ public class Settings extends SharedYouTubeSettings {
     public static final BooleanSetting WINDOW_ABOVE_NAVIGATION_BAR = new BooleanSetting("morphe_window_above_navigation_bar", FALSE, false, false);
     public static final EnumSetting<AnimationsMode> FORCE_ANIMATIONS = new EnumSetting<>("morphe_force_animations", AnimationsMode.DEFAULT);
     public static final BooleanSetting UNGROUP_NOTIFICATIONS = new BooleanSetting("morphe_ungroup_notifications", FALSE);
+    public static final BooleanSetting COMMENT_REPLIES_INBOX = new BooleanSetting("morphe_comment_replies_inbox", TRUE);
+    public static final StringSetting COMMENT_REPLIES_HISTORY = new StringSetting("morphe_comment_replies_history", "[]", false, false);
     public static final BooleanSetting CHANNEL_SEARCH = new BooleanSetting("morphe_channel_search", TRUE);
     public static final BooleanSetting PLAYLIST_SEARCH = new BooleanSetting("morphe_playlist_search", TRUE);
     public static final BooleanSetting PLAYLIST_TAGS = new BooleanSetting("morphe_playlist_tags", TRUE);
@@ -535,6 +537,8 @@ public class Settings extends SharedYouTubeSettings {
     public static final BooleanSetting HIDE_PLAYER_GESTURE_HINTS = new BooleanSetting("morphe_hide_player_gesture_hints", FALSE);
     public static final BooleanSetting HIDE_PLAYER_RELATED_VIDEOS = new BooleanSetting("morphe_hide_player_related_videos", FALSE, true);
     public static final BooleanSetting HIDE_PLAYER_RELATED_VIDEOS_OVERLAY = new BooleanSetting("morphe_hide_player_related_videos_overlay", FALSE, true);
+    public static final BooleanSetting RESTORE_OLD_RELATED_VIDEO_OVERLAY = new BooleanSetting("morphe_restore_old_related_video_overlay", TRUE, true);
+    public static final BooleanSetting LANDSCAPE_RELATED_VIDEO_MENU = new BooleanSetting("morphe_landscape_related_video_menu", TRUE);
     public static final BooleanSetting HIDE_SUBSCRIBERS_COMMUNITY_GUIDELINES = new BooleanSetting("morphe_hide_subscribers_community_guidelines", TRUE);
     public static final BooleanSetting HIDE_SYNC_BUTTON = new BooleanSetting("morphe_hide_sync_button", FALSE, true);
     public static final BooleanSetting HIDE_TAP_AND_HOLD_GRADIENT = new BooleanSetting("morphe_hide_tap_and_hold_gradient", TRUE);

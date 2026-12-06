@@ -40,6 +40,7 @@ import app.morphe.extension.youtube.patches.ClassicSubscriptionsLayoutPatch;
 import app.morphe.extension.youtube.patches.VersionCheckPatch;
 import app.morphe.extension.youtube.patches.ghostplay.GhostPlayPatch;
 import app.morphe.extension.youtube.patches.ghostplay.GhostPlayToolbarButton;
+import app.morphe.extension.youtube.patches.notifications.CommentRepliesSheet;
 import app.morphe.extension.youtube.settings.Settings;
 
 @SuppressWarnings("unused")
@@ -458,6 +459,12 @@ public final class NavigationBar {
                     Logger.printDebug(() -> "navigationTabLoaded: " + lastEnumName);
                     viewToButtonMap.put(navigationButtonGroup, buttonType);
                     navigationTabCreatedCallback(buttonType, navigationButtonGroup);
+                    if (buttonType == NavigationButton.NOTIFICATIONS && Settings.COMMENT_REPLIES_INBOX.get()) {
+                        navigationButtonGroup.setOnLongClickListener(v -> {
+                            CommentRepliesSheet.show(v.getContext());
+                            return true;
+                        });
+                    }
                     return;
                 }
             }

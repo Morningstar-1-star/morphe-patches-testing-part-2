@@ -47,6 +47,8 @@ import app.morphe.extension.shared.ui.SheetBottomDialog;
 import app.morphe.extension.youtube.patches.commenttags.CommentTagsIndex.CommentItem;
 import app.morphe.extension.youtube.patches.commenttags.CommentTagsIndex.SessionSnapshot;
 import app.morphe.extension.youtube.patches.commenttags.CommentTagsIndex.WordStat;
+import app.morphe.extension.youtube.patches.notifications.CommentRepliesSheet;
+import app.morphe.extension.youtube.settings.Settings;
 
 /**
  * Non-destructive bottom-sheet explorer showing the top most-discussed words in loaded comments,
@@ -159,6 +161,15 @@ public final class CommentTagsSheet {
         titleCol.addView(subtitleView);
 
         headerRow.addView(titleCol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        if (Settings.COMMENT_REPLIES_INBOX.get()) {
+            TextView repliesBtn = createPill(str("morphe_comment_replies_short_button"), false);
+            repliesBtn.setOnClickListener(v -> {
+                dismissSheet();
+                CommentRepliesSheet.show(context);
+            });
+            headerRow.addView(repliesBtn, marginRight(Dim.dp(6)));
+        }
 
         if (currentPanelFilter != null && !currentPanelFilter.isEmpty()) {
             TextView clearPanelBtn = createPill(str("morphe_comment_search_clear"), false);

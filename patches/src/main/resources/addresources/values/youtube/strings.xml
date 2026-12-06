@@ -101,6 +101,17 @@ Second \"item\" text"</string>
     <string name="morphe_comment_tags_none_loaded">Scroll comments to index words</string>
     <string name="morphe_comment_tags_loaded_count">%s comments indexed • Top %s words</string>
     <string name="morphe_comment_tags_search_hint">Filter loaded comments…</string>
+    <string name="morphe_comment_replies_inbox_title">Save comment replies inbox</string>
+    <string name="morphe_comment_replies_inbox_summary">Passively captures replies to your comments from push notifications and YouTube inbox even if Android notifications are turned off</string>
+    <string name="morphe_open_comment_replies_title">My comments &amp; replies</string>
+    <string name="morphe_open_comment_replies_summary">View captured replies to your comments or browse your posted comments inside YouTube</string>
+    <string name="morphe_comment_replies_menu_title">Comment replies</string>
+    <string name="morphe_comment_replies_short_button">Replies</string>
+    <string name="morphe_comment_replies_sheet_title">My comments &amp; replies</string>
+    <string name="morphe_comment_replies_captured_count">%s replies captured locally</string>
+    <string name="morphe_comment_replies_my_comments_button">View my posted comments</string>
+    <string name="morphe_comment_replies_empty">No replies captured yet. Incoming comment replies are automatically saved here even when phone notifications are disabled, or tap \'View my posted comments\' above.</string>
+    <string name="morphe_comment_replies_clear_confirm">Clear all saved comment reply entries from this device?</string>
     <string name="morphe_comment_tags_filter_all">All</string>
     <string name="morphe_comment_tags_filter_questions">Questions</string>
     <string name="morphe_comment_tags_filter_timestamps">Timestamps</string>
@@ -1442,6 +1453,17 @@ To show the \'Audio Track\' menu, change \'Spoof video streams\' to any client e
     <!-- layout.hide.relatedvideooverlay.hideRelatedVideoOverlayPatch -->
     <string name="morphe_hide_player_related_videos_overlay_title">Hide \'More videos\' overlay</string>
     <string name="morphe_hide_player_related_videos_overlay_summary">Hides \'More videos\' overlay shown when swiping up in the fullscreen mode</string>
+    <string name="morphe_restore_old_related_video_overlay_title">Classic landscape swipe-up thumbnails</string>
+    <string name="morphe_restore_old_related_video_overlay_summary">Restores the larger classic swipe-up related videos layout in landscape and improves swipe-up gesture reliability</string>
+    <string name="morphe_landscape_related_video_menu_title">3-dots &amp; quick save menu in landscape overlay</string>
+    <string name="morphe_landscape_related_video_menu_summary">Adds a 3-dots menu button and long-press actions (Watch Later, Queue, Copy link) to landscape swipe-up related videos</string>
+    <string name="morphe_landscape_related_menu_title">Video actions</string>
+    <string name="morphe_landscape_action_save_watch_later">Save to Watch Later</string>
+    <string name="morphe_landscape_action_saved_watch_later">Saved to Watch Later</string>
+    <string name="morphe_landscape_action_play_now">Open video now</string>
+    <string name="morphe_landscape_action_copy_link">Copy video link</string>
+    <string name="morphe_landscape_action_link_copied">Video link copied</string>
+    <string name="morphe_landscape_action_share">Share video</string>
 
     <!-- layout.hide.relatedvideos.hideRelatedVideosPatch -->
     <string name="morphe_hide_player_related_videos_title">Hide related videos</string>

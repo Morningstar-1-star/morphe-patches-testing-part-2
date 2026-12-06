@@ -185,6 +185,13 @@ val hideLayoutComponentsPatch = patch(
         )
 
         PreferenceScreen.COMMENTS.addPreferences(
+            SwitchPreference("morphe_comment_replies_inbox", summary = true),
+            NonInteractivePreference(
+                "morphe_open_comment_replies",
+                summary = true,
+                tag = "app.morphe.extension.youtube.settings.preference.SavedCommentRepliesPreference",
+                selectable = true
+            ),
             noTitleUnsortedPreferenceCategory(
                 SwitchPreference(
                     "morphe_hide_comments_carousel",
@@ -491,6 +498,11 @@ val hideLayoutComponentsPatch = patch(
                     SwitchPreference("morphe_hide_post_share_button", titleKey = "morphe_hide_share_button_title", summary = true)
                 )
             )
+        )
+
+        PreferenceScreen.PLAYER_FULLSCREEN.addPreferences(
+            SwitchPreference("morphe_restore_old_related_video_overlay", summary = true),
+            SwitchPreference("morphe_landscape_related_video_menu", summary = true)
         )
 
         PreferenceScreen.FEED_VIDEO_MENU.addPreferences(

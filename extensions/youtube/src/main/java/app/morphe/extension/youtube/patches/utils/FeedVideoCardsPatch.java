@@ -51,6 +51,7 @@ import app.morphe.extension.shared.Utils;
 import app.morphe.extension.youtube.patches.FeedEngagementCountsPatch;
 import app.morphe.extension.youtube.patches.FeedVideoActionsPatch;
 import app.morphe.extension.youtube.patches.FeedViewCountPatch;
+import app.morphe.extension.youtube.patches.LandscapeRelatedMenuHelper;
 import app.morphe.extension.youtube.patches.PostImageDownloadPatch;
 import app.morphe.extension.youtube.patches.PostTranslatePatch;
 import app.morphe.extension.youtube.patches.VideoInformation;
@@ -79,6 +80,7 @@ public final class FeedVideoCardsPatch {
             // FeedVideoActionsPatch is given every card, so its long press also works
             // when its own features are the only ones on.
             || Settings.FEED_LONG_PRESS_MENU.get()
+            || Settings.LANDSCAPE_RELATED_VIDEO_MENU.get()
             || FeedVideoActionsPatch.QUEUE_BUTTON_ENABLED
             || PostImageDownloadPatch.ENABLED
             || PostTranslatePatch.ENABLED;
@@ -94,6 +96,7 @@ public final class FeedVideoCardsPatch {
             || FeedViewCountPatch.ENABLED
             || Settings.FEED_WATCH_LATER_BUTTON.get()
             || Settings.FEED_LONG_PRESS_MENU.get()
+            || Settings.LANDSCAPE_RELATED_VIDEO_MENU.get()
             || FeedVideoActionsPatch.QUEUE_BUTTON_ENABLED);
 
     /**
@@ -830,11 +833,13 @@ public final class FeedVideoCardsPatch {
         final int width = host.getWidth();
         final float density = host.getResources().getDisplayMetrics().density;
         final int screenWidth = host.getResources().getDisplayMetrics().widthPixels;
-        return width >= MIN_WIDTH_DP * density
-                && width >= screenWidth * minWidthOfScreen
-                && host.getHeight() >= width * THUMBNAIL_RATIO + 40 * density
-                // Not the Shorts shelf, or the Shorts player.
-                // Square thumbnails are used too, such as in the Music feed.
+        final boolean landscapeRelated = Settings.LANDSCAPE_RELATED_VIDEO_MENU.get()
+                && PlayerType.getCurrent().isMaximizedOrFullscreen();
+        final float minDp = landscapeRelated ? 120f : MIN_WIDTH_DP;
+        final float minFraction = landscapeRelated ? 0.14f : minWidthOfScreen;
+        return width >= minDp * density
+                && width >= screenWidth * minFraction
+                && host.getHeight() >= width * THUMBNAIL_RATIO + 36 * density
                 && host.getHeight() <= width + MAX_BELOW_THUMBNAIL_DP * density;
     }
 
@@ -1795,6 +1800,7 @@ public final class FeedVideoCardsPatch {
                     FeedViewCountPatch.onCardLaidOut(root, rootVideoId, null);
                 }
                 FeedVideoActionsPatch.onCardLaidOut(root, fullWidthCardVideoId, true);
+                LandscapeRelatedMenuHelper.bindLithoFullscreenCard(root, fullWidthCardVideoId, null);
                 PostImageDownloadPatch.onRootLaidOut(root);
                 PostTranslatePatch.onRootLaidOut(root);
             }
