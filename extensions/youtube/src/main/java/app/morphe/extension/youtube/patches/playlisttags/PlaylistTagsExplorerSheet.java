@@ -59,6 +59,7 @@ import app.morphe.extension.shared.theme.ThemeUtils;
 import app.morphe.extension.shared.ui.CustomDialog;
 import app.morphe.extension.shared.ui.Dim;
 import app.morphe.extension.shared.ui.SheetBottomDialog;
+import app.morphe.extension.youtube.patches.LocalQueuePatch;
 import app.morphe.extension.youtube.patches.LoadVideoPatch;
 import app.morphe.extension.youtube.patches.playlisttags.PlaylistTagsDatabase.ChannelSummary;
 import app.morphe.extension.youtube.patches.playlisttags.PlaylistTagsDatabase.Snapshot;
@@ -439,7 +440,7 @@ public final class PlaylistTagsExplorerSheet {
                         if (!isUiActive()) return;
                         isSyncing = !isComplete;
                         loadingIndicator.setVisibility(View.GONE);
-                        onSnapshotLoaded(updated);
+                        onSnapshotLoaded(updated, true);
                         if (isComplete && forceMessage) {
                             Utils.showSnackbarShort(str("morphe_playlist_tags_synced_toast",
                                     String.valueOf(updated.allVideos.size())));
@@ -466,19 +467,23 @@ public final class PlaylistTagsExplorerSheet {
         Snapshot refreshed = db.loadSnapshot(playlistId);
         Utils.runOnMainThread(() -> {
             if (isUiActive()) {
-                onSnapshotLoaded(refreshed);
+                onSnapshotLoaded(refreshed, true);
             }
         });
     }
 
     private void onSnapshotLoaded(Snapshot snap) {
+        onSnapshotLoaded(snap, true);
+    }
+
+    private void onSnapshotLoaded(Snapshot snap, boolean isIncrementalSync) {
         this.snapshot = snap;
         String resolvedTitle = snap.meta.title.isEmpty() ? getDefaultPlaylistLabel(playlistId) : snap.meta.title;
         titleView.setText(resolvedTitle);
         rebuildCategoryChips();
         updateActiveChannelBanner();
         updateSyncLabel();
-        applyFilterNow();
+        applyFilterNow(!isIncrementalSync);
     }
 
     private void updateSyncLabel() {
@@ -505,6 +510,8 @@ public final class PlaylistTagsExplorerSheet {
     }
 
     private void rebuildCategoryChips() {
+        HorizontalScrollView chipsScroll = chipsContainer.getParent() instanceof HorizontalScrollView hs ? hs : null;
+        final int prevScrollX = chipsScroll != null ? chipsScroll.getScrollX() : 0;
         chipsContainer.removeAllViews();
         subChipsContainer.removeAllViews();
         Snapshot snap = this.snapshot;
@@ -600,6 +607,9 @@ public final class PlaylistTagsExplorerSheet {
 
         // Populate Tier-2 sub-tags if a multi-child parent group is expanded
         buildExpandedSubChips(snap);
+        if (chipsScroll != null && prevScrollX > 0) {
+            chipsScroll.post(() -> chipsScroll.scrollTo(prevScrollX, 0));
+        }
     }
 
     private void buildExpandedSubChips(Snapshot snap) {
@@ -722,6 +732,10 @@ public final class PlaylistTagsExplorerSheet {
     }
 
     private void applyFilterNow() {
+        applyFilterNow(true);
+    }
+
+    private void applyFilterNow(boolean resetScroll) {
         final Snapshot snap = this.snapshot;
         if (snap == null) return;
 
@@ -738,9 +752,16 @@ public final class PlaylistTagsExplorerSheet {
                 List<ChannelSummary> channels = snap.filterChannels(q, cat);
                 Utils.runOnMainThread(() -> {
                     if (gen != filterGeneration || !dialog.isShowing()) return;
+                    int firstPos = listView.getFirstVisiblePosition();
+                    View firstChild = listView.getChildAt(0);
+                    int topOffset = firstChild == null ? 0 : firstChild.getTop();
                     filteredChannels = channels;
                     adapter.notifyDataSetChanged();
-                    listView.setSelection(0);
+                    if (resetScroll) {
+                        listView.setSelection(0);
+                    } else if (!channels.isEmpty()) {
+                        listView.setSelectionFromTop(Math.min(firstPos, channels.size() - 1), topOffset);
+                    }
                     emptyView.setVisibility(channels.isEmpty() ? View.VISIBLE : View.GONE);
                     emptyView.setText(str("morphe_playlist_tags_no_matches"));
                 });
@@ -748,14 +769,42 @@ public final class PlaylistTagsExplorerSheet {
                 List<TaggedVideo> videos = snap.filterVideos(q, cat, chKey, dur, sort);
                 Utils.runOnMainThread(() -> {
                     if (gen != filterGeneration || !dialog.isShowing()) return;
+                    int firstPos = listView.getFirstVisiblePosition();
+                    View firstChild = listView.getChildAt(0);
+                    int topOffset = firstChild == null ? 0 : firstChild.getTop();
                     filteredVideos = videos;
                     adapter.notifyDataSetChanged();
-                    listView.setSelection(0);
+                    if (resetScroll) {
+                        listView.setSelection(0);
+                    } else if (!videos.isEmpty()) {
+                        listView.setSelectionFromTop(Math.min(firstPos, videos.size() - 1), topOffset);
+                    }
                     emptyView.setVisibility(videos.isEmpty() ? View.VISIBLE : View.GONE);
                     emptyView.setText(str("morphe_playlist_tags_no_matches"));
                 });
             }
         });
+    }
+
+    private boolean isScopedFilterActive() {
+        return !PlaylistCategorizer.CATEGORY_ALL.equals(selectedCategory)
+                || (selectedChannelKey != null && !selectedChannelKey.isEmpty())
+                || (searchQuery != null && !searchQuery.trim().isEmpty())
+                || durationFilter != PlaylistTagsDatabase.DURATION_ALL
+                || sortMode != PlaylistTagsDatabase.SORT_DEFAULT;
+    }
+
+    private String buildActiveScopeLabel() {
+        if (selectedChannelName != null && !selectedChannelName.isEmpty()) {
+            return selectedChannelName;
+        }
+        if (selectedCategory != null && selectedCategory.startsWith(PlaylistCategorizer.GROUP_PREFIX)) {
+            return selectedCategory.substring(PlaylistCategorizer.GROUP_PREFIX.length());
+        }
+        if (selectedCategory != null && !PlaylistCategorizer.CATEGORY_ALL.equals(selectedCategory)) {
+            return selectedCategory;
+        }
+        return getDefaultPlaylistLabel(playlistId);
     }
 
     private void onListItemClick(int position) {
@@ -769,13 +818,32 @@ public final class PlaylistTagsExplorerSheet {
             durationBtn.setVisibility(View.VISIBLE);
             sortBtn.setVisibility(View.VISIBLE);
             updateActiveChannelBanner();
-            applyFilterNow();
+            applyFilterNow(true);
             return;
         }
 
         if (position < 0 || position >= filteredVideos.size()) return;
         TaggedVideo video = filteredVideos.get(position);
-        String url = "https://www.youtube.com/watch?v=" + video.videoId + "&list=" + playlistId;
+        boolean scoped = isScopedFilterActive();
+        String url;
+        if (scoped) {
+            int remainingEnd = Math.min(filteredVideos.size(), position + 1 + 199);
+            java.util.List<LocalQueuePatch.Item> upcoming = new java.util.ArrayList<>(
+                    Math.max(0, remainingEnd - (position + 1)));
+            for (int i = position + 1; i < remainingEnd; i++) {
+                TaggedVideo next = filteredVideos.get(i);
+                upcoming.add(new LocalQueuePatch.Item(next.videoId, next.title, next.channelName));
+            }
+            String scopeLabel = buildActiveScopeLabel();
+            LocalQueuePatch.enqueueFilteredTagPlayback(scopeLabel, upcoming);
+            if (!upcoming.isEmpty()) {
+                Utils.showSnackbarShort(str("morphe_playlist_tags_queue_toast",
+                        String.valueOf(upcoming.size()), scopeLabel));
+            }
+            url = "https://www.youtube.com/watch?v=" + video.videoId;
+        } else {
+            url = "https://www.youtube.com/watch?v=" + video.videoId + "&list=" + playlistId;
+        }
         dismissSheet();
         Utils.runOnMainThreadDelayed(() -> LoadVideoPatch.openVideoIntent(url, false), DIALOG_ANIM_MS);
     }

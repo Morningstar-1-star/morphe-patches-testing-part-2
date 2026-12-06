@@ -424,6 +424,13 @@ Info: May not work on live streams"</string>
     <string name="morphe_playlist_tags_sort_shortest">Sort: Shortest</string>
     <string name="morphe_playlist_tags_sort_az">Sort: A–Z</string>
     <string name="morphe_playlist_tags_len_all">Length: All</string>
+    <string name="morphe_playlist_tags_queue_toast">Queued %s next from %s</string>
+    <string name="morphe_local_queue_history_button">History</string>
+    <string name="morphe_local_queue_history_title">Queue history (Last 5)</string>
+    <string name="morphe_local_queue_history_empty">No saved queue history yet</string>
+    <string name="morphe_local_queue_history_restore">Restore</string>
+    <string name="morphe_local_queue_history_play_all">Play all</string>
+    <string name="morphe_local_queue_history_restored">Restored queue from history</string>
 
     <!-- interaction.postimages.openPostImagesFullscreenPatch -->
     <string name="morphe_open_post_images_fullscreen_title">Open post images in fullscreen</string>

@@ -400,13 +400,20 @@ public final class MiniplayerPatch {
                 : bounds.left;
         final boolean leftSide = corners.isLeftSide(
                 keepHorizontalPosition ? current.centerX() : bounds.centerX());
-        // A miniplayer at the bottom corner stays at the bottom corner when the navigation bar
-        // hides or shows, as it does without this setting.
+        // A miniplayer docked at either the bottom or top corner stays pinned to that corner
+        // when the navigation bar or header hides/shows during scrolling.
         final boolean atBottomCorner = previousCorners != null
                 && current.top == (leftSide ? previousCorners.bottomLeft : previousCorners.bottomRight).top;
-        final int top = atBottomCorner
-                ? (leftSide ? corners.bottomLeft : corners.bottomRight).top
-                : corners.clampTop(leftSide, current.top);
+        final boolean atTopCorner = previousCorners != null
+                && current.top == (leftSide ? previousCorners.topLeft : previousCorners.topRight).top;
+        final int top;
+        if (atBottomCorner) {
+            top = (leftSide ? corners.bottomLeft : corners.bottomRight).top;
+        } else if (atTopCorner) {
+            top = (leftSide ? corners.topLeft : corners.topRight).top;
+        } else {
+            top = corners.clampTop(leftSide, current.top);
+        }
 
         bounds.offsetTo(left, top);
     }
