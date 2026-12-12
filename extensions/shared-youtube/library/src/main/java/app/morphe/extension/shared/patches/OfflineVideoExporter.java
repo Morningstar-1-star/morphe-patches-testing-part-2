@@ -1032,6 +1032,59 @@ public final class OfflineVideoExporter {
     }
 
     /**
+     * Public wrapper around {@link OutputFile} for writing and finalizing downloaded/muxed media
+     * into the user's export folder or {@code Download/Morphe videos}.
+     */
+    public static final class ExportHandle {
+        private final OutputFile outputFile;
+
+        private ExportHandle(OutputFile outputFile) {
+            this.outputFile = outputFile;
+        }
+
+        public ParcelFileDescriptor getDescriptor() {
+            return outputFile.descriptor();
+        }
+
+        @Nullable
+        public String getUriString() {
+            Uri uri = outputFile.uri();
+            if (uri != null) {
+                return uri.toString();
+            }
+            File file = outputFile.file();
+            return file != null ? Uri.fromFile(file).toString() : null;
+        }
+
+        public String getLocation() {
+            return outputFile.location();
+        }
+
+        public String finish() throws IOException {
+            return outputFile.finish();
+        }
+
+        public void deleteQuietly() {
+            try {
+                outputFile.delete();
+            } catch (Exception ignored) {
+            }
+        }
+    }
+
+    /**
+     * Creates an export destination file in the configured export folder or {@code Download/Morphe videos}.
+     */
+    public static ExportHandle createExportHandle(@Nullable String subfolder, String title,
+                                                  String extension, String mimeType) throws IOException {
+        String safeTitle = getFileName(title == null || title.isBlank() ? "video" : title);
+        if (safeTitle.isEmpty()) {
+            safeTitle = "video";
+        }
+        return new ExportHandle(OutputFile.create(subfolder, safeTitle, extension, mimeType));
+    }
+
+    /**
      * A file in the folder the user picked, or by default in the shared Download folder.
      *
      * @param document If the uri is of a document in the folder the user picked, and not of the media store.

@@ -65,6 +65,7 @@ public final class HorizontalShelvesFilter extends Filter {
     private final ByteArrayFilterGroupList descriptionBuffers = new ByteArrayFilterGroupList();
     private final ByteArrayFilterGroupList generalBuffers = new ByteArrayFilterGroupList();
     private final ByteArrayFilterGroup moviesSection;
+    private final ByteArrayFilterGroup playlistsShelfBuffer;
 
     public HorizontalShelvesFilter() {
         StringFilterGroup forYouShelf = new StringFilterGroup(
@@ -115,6 +116,11 @@ public final class HorizontalShelvesFilter extends Filter {
         moviesSection = new ByteArrayFilterGroup(
                 Settings.HIDE_MOVIES_SECTION,
                 "movie_card.e"
+        );
+        playlistsShelfBuffer = new ByteArrayFilterGroup(
+                Settings.HIDE_ACCOUNT_MENU_PLAYLISTS,
+                "FEplaylist_aggregation",
+                "FEplaylists"
         );
     }
 
@@ -167,6 +173,11 @@ public final class HorizontalShelvesFilter extends Filter {
             return false;
         }
         if (generalBuffers.check(buffer).isFiltered()) {
+            return true;
+        }
+        if (!"FEplaylist_aggregation".equals(LayoutComponentsFilter.browseId)
+                && NavigationButton.getSelectedNavigationButton(contextInterface) == NavigationButton.LIBRARY
+                && playlistsShelfBuffer.check(buffer).isFiltered()) {
             return true;
         }
         // The movies of the Movies page are its content.

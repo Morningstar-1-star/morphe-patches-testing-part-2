@@ -267,6 +267,8 @@ val navigationBarPatch = patch(
             SwitchPreference("morphe_navigation_bar_animations", summary = true),
             ListPreference("morphe_navigation_bar_style"),
             SwitchPreference("morphe_navigation_bar_glass", summary = true),
+            SwitchPreference("morphe_navigation_bar_liquid_glass", summary = true),
+            SwitchPreference("morphe_top_bar_liquid_glass", summary = true),
             NonInteractivePreference(
                 key = "morphe_navigation_bar_glass_opacity",
                 titleKey = "morphe_glass_opacity_title",

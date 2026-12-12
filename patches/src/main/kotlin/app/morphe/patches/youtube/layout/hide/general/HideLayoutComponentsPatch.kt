@@ -185,6 +185,12 @@ val hideLayoutComponentsPatch = patch(
         )
 
         PreferenceScreen.COMMENTS.addPreferences(
+            SwitchPreference("morphe_comment_replies_inbox", summary = true),
+            NonInteractivePreference(
+                "morphe_open_comment_replies",
+                tag = "app.morphe.extension.youtube.settings.preference.SavedCommentRepliesPreference",
+                selectable = true
+            ),
             noTitleUnsortedPreferenceCategory(
                 SwitchPreference(
                     "morphe_hide_comments_carousel",
@@ -415,7 +421,10 @@ val hideLayoutComponentsPatch = patch(
                 SwitchPreference("morphe_hide_account_menu_badges"),
                 SwitchPreference("morphe_hide_account_menu_downloads"),
                 SwitchPreference("morphe_hide_account_menu_liked_videos"),
+                SwitchPreference("morphe_hide_account_menu_mixes", summary = true),
+                SwitchPreference("morphe_hide_account_menu_playlists", summary = true),
                 SwitchPreference("morphe_hide_account_menu_watch_later"),
+                SwitchPreference("morphe_hide_account_menu_your_videos", summary = true),
                 SwitchPreference("morphe_hide_account_menu_privacy_tos_footer")
             ),
             SwitchPreference("morphe_hide_floating_microphone_button", summary = true),
@@ -490,8 +499,21 @@ val hideLayoutComponentsPatch = patch(
             )
         )
 
+        PreferenceScreen.PLAYER_FULLSCREEN.addPreferences(
+            SwitchPreference("morphe_restore_old_related_video_overlay", summary = true),
+            SwitchPreference("morphe_landscape_related_video_menu", summary = true)
+        )
+
         PreferenceScreen.FEED_VIDEO_MENU.addPreferences(
             noTitleUnsortedPreferenceCategory(
+                SwitchPreference("morphe_hide_feed_flyout_play_on_device"),
+                SwitchPreference("morphe_hide_feed_flyout_report"),
+                SwitchPreference("morphe_hide_feed_flyout_download"),
+                SwitchPreference("morphe_hide_feed_flyout_share"),
+                SwitchPreference("morphe_hide_feed_flyout_not_interested"),
+                SwitchPreference("morphe_hide_feed_flyout_dont_recommend_channel"),
+                SwitchPreference("morphe_hide_feed_flyout_save_to_watch_later"),
+                SwitchPreference("morphe_hide_feed_flyout_save_to_playlist"),
                 SwitchPreference("morphe_hide_feed_flyout_menu"),
                 TextPreference(
                     "morphe_hide_feed_flyout_menu_filter_strings",

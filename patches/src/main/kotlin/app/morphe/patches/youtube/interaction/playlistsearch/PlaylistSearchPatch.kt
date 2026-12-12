@@ -37,7 +37,11 @@ val playlistSearchPatch = patch(
             execute {
                 copyResources(
                     "playlistsearch",
-                    ResourceGroup("drawable", "morphe_playlist_search_button.xml")
+                    ResourceGroup(
+                        "drawable",
+                        "morphe_playlist_search_button.xml",
+                        "morphe_playlist_tags_button.xml"
+                    )
                 )
             }
         }
@@ -45,7 +49,8 @@ val playlistSearchPatch = patch(
 
     execute {
         PreferenceScreen.GENERAL.addPreferences(
-            SwitchPreference("morphe_playlist_search", summary = true)
+            SwitchPreference("morphe_playlist_search", summary = true),
+            SwitchPreference("morphe_playlist_tags", summary = true)
         )
 
         // A playlist page browses by the playlist id, which is what the search is scoped to.

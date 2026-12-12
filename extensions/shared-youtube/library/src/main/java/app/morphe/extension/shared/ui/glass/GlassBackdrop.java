@@ -284,6 +284,48 @@ public final class GlassBackdrop {
         return recordingCanvas;
     }
 
+    private int cachedDrawHash = Integer.MIN_VALUE;
+    private int cachedDrawBg;
+    private int cachedDrawWidth = -1;
+    private int cachedDrawHeight = -1;
+
+    /**
+     * Draws the cached {@link RenderNode} without re-recording {@code sources} when target size,
+     * background tint, and {@link #copiedStateHash(View)} across {@code sources} are unchanged.
+     */
+    public void drawCached(Canvas canvas, View target, List<View> sources, int background) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+            draw(canvas, target, sources, background);
+            return;
+        }
+        int hash = 17;
+        hash = 31 * hash + sources.size();
+        hash = 31 * hash + target.getTop();
+        hash = 31 * hash + Float.floatToRawIntBits(target.getTranslationY());
+        for (int i = 0, n = sources.size(); i < n; i++) {
+            View source = sources.get(i);
+            if (source != null) {
+                hash = 31 * hash + copiedStateHash(source);
+                hash = 31 * hash + source.getVisibility();
+            }
+        }
+        final int w = target.getWidth();
+        final int h = target.getHeight();
+        if (hash == cachedDrawHash
+                && background == cachedDrawBg
+                && w == cachedDrawWidth
+                && h == cachedDrawHeight
+                && node.hasDisplayList()) {
+            canvas.drawRenderNode(node);
+            return;
+        }
+        cachedDrawHash = hash;
+        cachedDrawBg = background;
+        cachedDrawWidth = w;
+        cachedDrawHeight = h;
+        draw(canvas, target, sources, background);
+    }
+
     private void endRecording() {
         recording = false;
         recordingDepth--;

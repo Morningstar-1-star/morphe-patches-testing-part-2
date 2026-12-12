@@ -112,6 +112,24 @@ public class EditPlaylistRequest {
         Logger.printInfo(() -> "Could not move video in playlist: " + json);
     }
 
+    /**
+     * Removes multiple entries from a playlist in a single batch edit call.
+     */
+    public static boolean batchRemove(
+            String playlistId,
+            java.util.List<String> setVideoIds,
+            java.util.List<String> fallbackVideoIds,
+            Map<String, String> requestHeader
+    ) {
+        Utils.verifyOffMainThread();
+        byte[] body = PlaylistRoutes.batchRemovePlaylistBody(playlistId, setVideoIds, fallbackVideoIds);
+        if (body.length == 0) {
+            return false;
+        }
+        JSONObject json = sendRequest(body, requestHeader);
+        return json != null && "STATUS_SUCCEEDED".equals(json.optString("status"));
+    }
+
     @Nullable
     private static String parseResponse(JSONObject json, boolean remove) {
         try {

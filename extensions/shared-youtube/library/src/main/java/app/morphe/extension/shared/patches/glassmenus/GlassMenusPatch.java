@@ -13,6 +13,7 @@ import android.content.res.Resources;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.ColorFilter;
+import android.graphics.LinearGradient;
 import android.graphics.Outline;
 import android.graphics.Paint;
 import android.graphics.Path;
@@ -21,6 +22,9 @@ import android.graphics.PorterDuff;
 import android.graphics.PorterDuffColorFilter;
 import android.graphics.Rect;
 import android.graphics.RectF;
+import android.graphics.Shader;
+
+import app.morphe.extension.shared.settings.SharedYouTubeSettings;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.LayerDrawable;
@@ -989,22 +993,30 @@ public final class GlassMenusPatch {
         private boolean roundTop = true;
         private boolean roundBottom = true;
         private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint sheen = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint rim = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Path fillPath = new Path();
         private final Path rimPath = new Path();
         private final RectF rect = new RectF();
         private int opacityPercent = 100;
+        private final boolean liquid;
+        private final boolean dark;
+        private int lastBoundsWidth = -1;
+        private int lastBoundsHeight = -1;
 
         GlassDrawable(float radius) {
             this.radius = radius;
 
-            final boolean dark = Utils.isDarkModeEnabled();
+            dark = Utils.isDarkModeEnabled();
+            liquid = SharedYouTubeSettings.GLASS_MENUS_LIQUID.get();
             final int background = ThemeUtils.getAppBackgroundColor();
             // A menu is raised above the page, so it is a little lighter than the page, as in the app.
-            fill.setColor(blendWithWhite(background, dark ? 0.08f : 0.6f));
+            fill.setColor(blendWithWhite(background, liquid ? (dark ? 0.05f : 0.72f) : (dark ? 0.08f : 0.6f)));
+
+            sheen.setStyle(Paint.Style.FILL);
 
             rim.setStyle(Paint.Style.STROKE);
-            rim.setStrokeWidth(RIM_WIDTH);
+            rim.setStrokeWidth(liquid ? Dim.dp(1.25f) : RIM_WIDTH);
             rim.setColor(dark ? Color.WHITE : Color.BLACK);
             rim.setAlpha(dark ? 0x30 : 0x18);
         }
@@ -1064,6 +1076,30 @@ public final class GlassMenusPatch {
 
         @Override
         public void draw(@NonNull Canvas canvas) {
+            if (liquid) {
+                Rect b = getBounds();
+                if (b.width() > 0 && b.height() > 0
+                        && (b.width() != lastBoundsWidth || b.height() != lastBoundsHeight)) {
+                    lastBoundsWidth = b.width();
+                    lastBoundsHeight = b.height();
+                    sheen.setShader(new LinearGradient(0, b.top, 0, b.bottom,
+                            dark ? 0x22FFFFFF : 0x55FFFFFF,
+                            Color.TRANSPARENT, Shader.TileMode.CLAMP));
+                    rim.setAlpha(255);
+                    rim.setShader(new LinearGradient(b.left, b.top, b.right, b.bottom,
+                            new int[]{
+                                    dark ? 0x70FFFFFF : 0xEAFFFFFF,
+                                    dark ? 0x26FFFFFF : 0x60FFFFFF,
+                                    dark ? 0x18FFFFFF : 0x20000000,
+                                    dark ? 0x52FFFFFF : 0xB8FFFFFF
+                            },
+                            new float[]{0f, 0.35f, 0.72f, 1f}, Shader.TileMode.CLAMP));
+                }
+                canvas.drawPath(fillPath, fill);
+                canvas.drawPath(fillPath, sheen);
+                canvas.drawPath(rimPath, rim);
+                return;
+            }
             canvas.drawPath(fillPath, fill);
             canvas.drawPath(rimPath, rim);
         }
