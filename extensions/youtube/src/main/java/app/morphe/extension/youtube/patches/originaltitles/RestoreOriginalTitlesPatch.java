@@ -69,6 +69,7 @@ import app.morphe.extension.youtube.patches.dearrow.DeArrowBrandingRequest;
 import app.morphe.extension.youtube.patches.dearrow.DeArrowPatch;
 import app.morphe.extension.youtube.patches.dearrow.DeArrowTitleIcon;
 import app.morphe.extension.youtube.patches.utils.ProtoNode;
+import app.morphe.extension.youtube.patches.LandscapeRelatedMenuHelper;
 import app.morphe.extension.youtube.settings.Settings;
 
 /**
@@ -1134,6 +1135,7 @@ public final class RestoreOriginalTitlesPatch {
      * such as a video of the playlist panel.
      */
     public static void restoreOriginalTitle(TextView view, String videoId) {
+        LandscapeRelatedMenuHelper.attachIfRelatedOverlay(view, videoId);
         restoreViewTitle(view, videoId, USE_DEARROW && DeArrowPatch.useDeArrowTitlesForCurrentNavigation());
     }
 

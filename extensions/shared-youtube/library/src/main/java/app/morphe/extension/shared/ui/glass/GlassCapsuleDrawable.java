@@ -23,6 +23,7 @@ import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Drawable;
 import android.view.View;
 import android.view.animation.DecelerateInterpolator;
+import android.view.animation.OvershootInterpolator;
 
 import androidx.annotation.ColorInt;
 import androidx.annotation.NonNull;
@@ -104,10 +105,13 @@ public final class GlassCapsuleDrawable extends Drawable {
     private static final int SHADOW_LAYERS = 3;
 
     private static final long INDICATOR_ANIMATION_MILLISECONDS = 200;
+    private static final long LIQUID_INDICATOR_ANIMATION_MILLISECONDS = 340;
+    private static final float LIQUID_OVERSHOOT_TENSION = 0.95f;
 
     private static final int INDICATOR_INSET = Dim.dp4;
     private static final int INDICATOR_MAX_WIDTH = Dim.dp(96);
     private static final float STROKE_WIDTH = Dim.dp1;
+    private static final float LIQUID_STROKE_WIDTH = Dim.dp(1.25f);
     /**
      * The rim of the capsule, lit from outside, and the dark line inside it, which give the glass its thickness.
      */
@@ -148,6 +152,13 @@ public final class GlassCapsuleDrawable extends Drawable {
     private final Paint rimPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint bevelPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint indicatorPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint indicatorStrokePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint indicatorSheenPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+
+    private boolean liquidGlass;
+    private float indicatorShaderTop = Float.NaN;
+    private float indicatorShaderBottom = Float.NaN;
+    private int indicatorShaderStyle = STYLE_UNKNOWN;
 
     private final RectF capsule = new RectF();
     private final Path capsulePath = new Path();
@@ -269,6 +280,9 @@ public final class GlassCapsuleDrawable extends Drawable {
         bevelPaint.setStyle(Paint.Style.STROKE);
         bevelPaint.setStrokeWidth(BEVEL_WIDTH);
         indicatorPaint.setStyle(Paint.Style.FILL);
+        indicatorStrokePaint.setStyle(Paint.Style.STROKE);
+        indicatorStrokePaint.setStrokeWidth(Dim.dp1);
+        indicatorSheenPaint.setStyle(Paint.Style.FILL);
 
         indicatorAnimator.setDuration(INDICATOR_ANIMATION_MILLISECONDS);
         indicatorAnimator.setInterpolator(new DecelerateInterpolator());
@@ -348,6 +362,26 @@ public final class GlassCapsuleDrawable extends Drawable {
     }
 
     /**
+     * Enables or disables Apple iOS-inspired monochrome Liquid Glass styling,
+     * with crisp B&amp;W specular edges and elastic spring indicator physics.
+     */
+    public void setLiquidGlass(boolean enabled) {
+        if (liquidGlass == enabled) return;
+        liquidGlass = enabled;
+        style = STYLE_UNKNOWN;
+        shaderTop = Float.NaN;
+        indicatorShaderStyle = STYLE_UNKNOWN;
+        strokePaint.setStrokeWidth(enabled ? LIQUID_STROKE_WIDTH : STROKE_WIDTH);
+        indicatorAnimator.setDuration(enabled
+                ? LIQUID_INDICATOR_ANIMATION_MILLISECONDS
+                : INDICATOR_ANIMATION_MILLISECONDS);
+        indicatorAnimator.setInterpolator(enabled
+                ? new OvershootInterpolator(LIQUID_OVERSHOOT_TENSION)
+                : new DecelerateInterpolator());
+        updateStyle();
+    }
+
+    /**
      * Updates the colors if the theme changed or the bar moved over or away from a dark player.
      */
     public void updateStyle() {
@@ -368,7 +402,52 @@ public final class GlassCapsuleDrawable extends Drawable {
             rimMiddleColor = withAlpha(blend(tintColor, 0.50f), 0.18f * rimScale);
             bevelPaint.setColor(withAlpha(Color.BLACK, (lightTint ? 0.18f : 0.30f) * rimScale));
             indicatorPaint.setColor(withAlpha(blend(tintColor, lightTint ? 0.65f : 0.35f), 0.30f));
+            indicatorStrokePaint.setColor(withAlpha(Color.WHITE, 0.35f * rimScale));
             shadowAlpha = Math.round(0.14f * 255);
+        } else if (liquidGlass) {
+            switch (newStyle) {
+                case STYLE_DARK_PLAYER -> {
+                    fillColor = withAlpha(0xFF0A0A0D, scaledAlpha(0.54f));
+                    sheenTopColor = withAlpha(Color.WHITE, 0.14f);
+                    strokeTopColor = withAlpha(Color.WHITE, 0.45f * rimScale);
+                    strokeBottomColor = withAlpha(Color.WHITE, 0.10f * rimScale);
+                    rimEndColor = withAlpha(Color.WHITE, 0.72f * rimScale);
+                    rimMiddleColor = withAlpha(Color.WHITE, 0.22f * rimScale);
+                    bevelPaint.setColor(withAlpha(Color.BLACK, 0.44f * rimScale));
+                    indicatorPaint.setColor(withAlpha(Color.WHITE, 0.20f));
+                    indicatorStrokePaint.setColor(withAlpha(Color.WHITE, 0.50f * rimScale));
+                    shadowAlpha = Math.round(0.16f * 255);
+                }
+                case STYLE_DARK -> {
+                    final int background = ThemeUtils.getAppBackgroundColor();
+                    final int obsidian = background == Color.BLACK ? 0xFF09090D : blend(background, 0.08f);
+                    fillColor = lightTint
+                            ? withAlpha(Color.WHITE, scaledAlpha(0.24f))
+                            : withAlpha(obsidian, scaledAlpha(0.56f));
+                    sheenTopColor = withAlpha(Color.WHITE, 0.20f);
+                    strokeTopColor = withAlpha(Color.WHITE, 0.58f * rimScale);
+                    strokeBottomColor = withAlpha(Color.WHITE, 0.12f * rimScale);
+                    rimEndColor = withAlpha(Color.WHITE, 0.80f * rimScale);
+                    rimMiddleColor = withAlpha(Color.WHITE, 0.26f * rimScale);
+                    bevelPaint.setColor(withAlpha(Color.BLACK, 0.40f * rimScale));
+                    indicatorPaint.setColor(withAlpha(Color.WHITE, 0.22f));
+                    indicatorStrokePaint.setColor(withAlpha(Color.WHITE, 0.54f * rimScale));
+                    shadowAlpha = Math.round(0.16f * 255);
+                }
+                default -> {
+                    final int background = ThemeUtils.getAppBackgroundColor();
+                    fillColor = withAlpha(blend(background, 0.72f), scaledAlpha(0.54f));
+                    sheenTopColor = withAlpha(Color.WHITE, 0.58f);
+                    strokeTopColor = withAlpha(Color.WHITE, 0.98f * rimScale);
+                    strokeBottomColor = withAlpha(Color.BLACK, 0.14f * rimScale);
+                    rimEndColor = withAlpha(Color.WHITE, 1.0f * rimScale);
+                    rimMiddleColor = withAlpha(Color.WHITE, 0.62f * rimScale);
+                    bevelPaint.setColor(withAlpha(Color.BLACK, 0.12f * rimScale));
+                    indicatorPaint.setColor(withAlpha(Color.BLACK, 0.10f));
+                    indicatorStrokePaint.setColor(withAlpha(Color.WHITE, 0.92f * rimScale));
+                    shadowAlpha = Math.round(0.08f * 255);
+                }
+            }
         } else switch (newStyle) {
             case STYLE_DARK_PLAYER -> {
                 // The player is always dark, whatever the app theme.
@@ -487,10 +566,17 @@ public final class GlassCapsuleDrawable extends Drawable {
                 sheenTopColor, Color.TRANSPARENT, Shader.TileMode.CLAMP));
         strokePaint.setShader(new LinearGradient(0, capsule.top, 0, capsule.bottom,
                 strokeTopColor, strokeBottomColor, Shader.TileMode.CLAMP));
-        final float end = Math.min(0.5f, radius / capsule.width());
-        rimPaint.setShader(new LinearGradient(capsule.left, 0, capsule.right, 0,
-                new int[]{rimEndColor, rimMiddleColor, rimMiddleColor, rimEndColor},
-                new float[]{0, end, 1 - end, 1}, Shader.TileMode.CLAMP));
+        if (liquidGlass) {
+            final int shadowRim = withAlpha(Color.BLACK, style == STYLE_LIGHT ? 0.14f * rimScale : 0.04f * rimScale);
+            rimPaint.setShader(new LinearGradient(capsule.left, capsule.top, capsule.right, capsule.bottom,
+                    new int[]{rimEndColor, rimMiddleColor, shadowRim, rimEndColor},
+                    new float[]{0f, 0.32f, 0.70f, 1f}, Shader.TileMode.CLAMP));
+        } else {
+            final float end = Math.min(0.5f, radius / capsule.width());
+            rimPaint.setShader(new LinearGradient(capsule.left, 0, capsule.right, 0,
+                    new int[]{rimEndColor, rimMiddleColor, rimMiddleColor, rimEndColor},
+                    new float[]{0, end, 1 - end, 1}, Shader.TileMode.CLAMP));
+        }
     }
 
     private void updateFillPaint() {
@@ -605,18 +691,43 @@ public final class GlassCapsuleDrawable extends Drawable {
 
         float left = targetLeft;
         float right = targetRight;
+        float jelloStretch = 0f;
         if (animationFromValid && indicatorAnimator.isRunning()) {
             final float fraction = (float) indicatorAnimator.getAnimatedValue();
             left = animationFromLeft + (targetLeft - animationFromLeft) * fraction;
             right = animationFromRight + (targetRight - animationFromRight) * fraction;
+            if (liquidGlass) {
+                final float progress = Math.max(0f, Math.min(1f, fraction));
+                jelloStretch = (float) Math.sin(progress * Math.PI) * Dim.dp(6);
+                left = Math.max(minLeft, left - jelloStretch * 0.5f);
+                right = Math.min(maxRight, right + jelloStretch * 0.5f);
+            }
         }
         if (right - left <= 0) return;
 
-        scratch.set(left, capsule.top + INDICATOR_INSET, right, capsule.bottom - INDICATOR_INSET);
+        final float verticalInset = liquidGlass
+                ? Math.max(Dim.dp2, INDICATOR_INSET - jelloStretch * 0.15f)
+                : INDICATOR_INSET;
+        scratch.set(left, capsule.top + verticalInset, right, capsule.bottom - verticalInset);
         if (scratch.height() <= 0) return;
         // The corners follow the corners of the capsule, half the height with a round capsule.
         final float radius = getIndicatorRadius(host.getCornerRadius(capsule), scratch.height());
         canvas.drawRoundRect(scratch, radius, radius, indicatorPaint);
+        if (liquidGlass) {
+            if (indicatorShaderStyle != style || scratch.top != indicatorShaderTop
+                    || scratch.bottom != indicatorShaderBottom) {
+                indicatorShaderStyle = style;
+                indicatorShaderTop = scratch.top;
+                indicatorShaderBottom = scratch.bottom;
+                indicatorSheenPaint.setShader(new LinearGradient(0, scratch.top, 0, scratch.bottom,
+                        withAlpha(Color.WHITE, style == STYLE_LIGHT ? 0.50f : 0.24f),
+                        Color.TRANSPARENT, Shader.TileMode.CLAMP));
+            }
+            canvas.drawRoundRect(scratch, radius, radius, indicatorSheenPaint);
+            if (rimScale > 0) {
+                canvas.drawRoundRect(scratch, radius, radius, indicatorStrokePaint);
+            }
+        }
 
         lastIndicatorLeft = left;
         lastIndicatorRight = right;

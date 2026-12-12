@@ -97,6 +97,31 @@ Second \"item\" text"</string>
     <string name="morphe_comment_search_applied">Change the sort order or open the comments again to search them</string>
     <string name="morphe_comment_search_cleared">Search cleared. Change the sort order or open the comments again to show all comments</string>
     <string name="morphe_comment_search_hint">Words to search for</string>
+    <string name="morphe_comment_tags_title">Comment word tags</string>
+    <string name="morphe_comment_tags_summary">Adds a word-tag explorer in comments showing most-used words, questions, timestamps, and instant search</string>
+    <string name="morphe_comment_tags_sheet_title">Comment word tags</string>
+    <string name="morphe_comment_tags_none_loaded">Scroll comments to index words</string>
+    <string name="morphe_comment_tags_loaded_count">%s comments indexed • Top %s words</string>
+    <string name="morphe_comment_tags_search_hint">Filter loaded comments…</string>
+    <string name="morphe_comment_replies_inbox_title">Save comment replies inbox</string>
+    <string name="morphe_comment_replies_inbox_summary">Passively captures replies to your comments from push notifications and YouTube inbox even if Android notifications are turned off</string>
+    <string name="morphe_open_comment_replies_title">My comments &amp; replies</string>
+    <string name="morphe_open_comment_replies_summary">View captured replies to your comments or browse your posted comments inside YouTube</string>
+    <string name="morphe_comment_replies_menu_title">Comment replies</string>
+    <string name="morphe_comment_replies_short_button">Replies</string>
+    <string name="morphe_comment_replies_sheet_title">My comments &amp; replies</string>
+    <string name="morphe_comment_replies_captured_count">%s replies captured locally</string>
+    <string name="morphe_comment_replies_my_comments_button">View my posted comments</string>
+    <string name="morphe_comment_replies_empty">No replies captured yet. Incoming comment replies are automatically saved here even when phone notifications are disabled, or tap \'View my posted comments\' above.</string>
+    <string name="morphe_comment_replies_clear_confirm">Clear all saved comment reply entries from this device?</string>
+    <string name="morphe_comment_tags_filter_all">All</string>
+    <string name="morphe_comment_tags_filter_questions">Questions</string>
+    <string name="morphe_comment_tags_filter_timestamps">Timestamps</string>
+    <string name="morphe_comment_tags_apply_panel">Filter comments panel: %s</string>
+    <string name="morphe_comment_tags_scroll_tip">Scroll through comments briefly so loaded comments can be analyzed</string>
+    <string name="morphe_comment_tags_no_matches">No loaded comments match this tag or query</string>
+    <string name="morphe_comment_tags_copy">Copy comment</string>
+    <string name="morphe_comment_tags_copied">Comment copied to clipboard</string>
 
     <!-- interaction.continuewatching.disableContinueWatchingPromptPatch -->
     <string name="morphe_continue_watching_prompt_title">\'Continue watching?\' prompt</string>
@@ -142,7 +167,11 @@ Second \"item\" text"</string>
     <string name="morphe_double_tap_length_240s" translatable="false">240</string>
 
     <!-- interaction.downloads.downloadsPatch -->
-    <string name="morphe_external_downloader_screen_summary">Download videos, podcasts, or songs with third-party downloading apps</string>
+    <string name="morphe_external_downloader_screen_summary">Download videos, podcasts, or songs with third-party or built-in downloading tools</string>
+    <string name="morphe_open_downloads_manager_title">Download manager</string>
+    <string name="morphe_open_downloads_manager_summary">View active, queued, paused, failed, and completed in-app downloads</string>
+    <string name="morphe_in_app_download_manager_title">Use background download manager</string>
+    <string name="morphe_in_app_download_manager_summary">Shows quality picker and downloads videos in a background service with resume, speed, and progress controls</string>
     <string name="morphe_download_force_4k_summary">Offers 1440p and 4K downloads even if YouTube decides this device cannot play them</string>
     <string name="morphe_download_audio_language_title">Preferred download audio language</string>
     <string name="morphe_download_audio_language_summary">Videos without an audio track in this language save the default track</string>
@@ -365,6 +394,72 @@ Info: May not work on live streams"</string>
     <string name="morphe_playlist_search_hint">Search playlist</string>
     <string name="morphe_playlist_search_no_results">Nothing found in this playlist</string>
     <string name="morphe_playlist_search_results">Playlist search results</string>
+    <string name="morphe_playlist_tags_title">Playlist tags &amp; channels</string>
+    <string name="morphe_playlist_tags_summary">Adds a button on playlist &amp; Watch Later pages to categorize 5,000+ videos by topic and channel</string>
+    <string name="morphe_playlist_tags_menu_title">Tags &amp; channels</string>
+    <string name="morphe_playlist_tags_header_stats">%s videos • %s channels</string>
+    <string name="morphe_playlist_tags_loading">Loading cached catalog…</string>
+    <string name="morphe_playlist_tags_sync">Sync</string>
+    <string name="morphe_playlist_tags_syncing">Syncing…</string>
+    <string name="morphe_playlist_tags_syncing_toast">Syncing playlist videos…</string>
+    <string name="morphe_playlist_tags_synced_toast">Synced %s videos</string>
+    <string name="morphe_playlist_tags_sync_failed">Could not sync playlist right now</string>
+    <string name="morphe_playlist_tags_empty">Tap Sync to index saved videos</string>
+    <string name="morphe_playlist_tags_backup">Backup</string>
+    <string name="morphe_playlist_tags_search_hint">Search title, channel, or tag…</string>
+    <string name="morphe_playlist_tags_mode_videos">View: Videos</string>
+    <string name="morphe_playlist_tags_mode_channels">View: Channels</string>
+    <string name="morphe_playlist_tags_set_channel_cat">Tag channel</string>
+    <string name="morphe_playlist_tags_clear_filter">Clear</string>
+    <string name="morphe_playlist_tags_channel_banner">Channel: %s</string>
+    <string name="morphe_playlist_tags_all">All</string>
+    <string name="morphe_playlist_tags_custom_group">Custom tags</string>
+    <string name="morphe_playlist_tags_group_all">All %s</string>
+    <string name="morphe_playlist_tags_no_matches">No videos or channels match this filter</string>
+    <string name="morphe_playlist_tags_assign_channel_title">Category for %s</string>
+    <string name="morphe_playlist_tags_filter_channel">Show only videos from %s</string>
+    <string name="morphe_playlist_tags_set_channel_for">Set category for channel %s</string>
+    <string name="morphe_playlist_tags_set_video_cat">Set category for this video</string>
+    <string name="morphe_playlist_tags_edit_custom_tags">Edit custom tags</string>
+    <string name="morphe_playlist_tags_copy_link">Copy video link</string>
+    <string name="morphe_playlist_tags_custom_hint">Type a custom category…</string>
+    <string name="morphe_playlist_tags_pick_or_type">Choose a category or type your own</string>
+    <string name="morphe_playlist_tags_apply">Apply</string>
+    <string name="morphe_playlist_tags_reset_auto">Reset to auto</string>
+    <string name="morphe_playlist_tags_custom_tags_hint">e.g. Watch Tonight, Study, Favorite</string>
+    <string name="morphe_playlist_tags_comma_separated">Separate multiple tags with commas</string>
+    <string name="morphe_playlist_tags_restore_hint">Paste exported JSON backup…</string>
+    <string name="morphe_playlist_tags_backup_title">Tags &amp; channel categories backup</string>
+    <string name="morphe_playlist_tags_backup_desc">Export your channel categories and custom video tags to clipboard, or paste a JSON backup to restore</string>
+    <string name="morphe_playlist_tags_restore">Restore</string>
+    <string name="morphe_playlist_tags_export">Export JSON</string>
+    <string name="morphe_playlist_tags_restored_toast">Restored %s saved tag rules</string>
+    <string name="morphe_playlist_tags_invalid_backup">Invalid backup JSON</string>
+    <string name="morphe_playlist_tags_exported_toast">Tags backup copied to clipboard</string>
+    <string name="morphe_playlist_tags_sort_default">Sort: Default</string>
+    <string name="morphe_playlist_tags_sort_longest">Sort: Longest</string>
+    <string name="morphe_playlist_tags_sort_shortest">Sort: Shortest</string>
+    <string name="morphe_playlist_tags_sort_az">Sort: A–Z</string>
+    <string name="morphe_playlist_tags_len_all">Length: All</string>
+    <string name="morphe_playlist_tags_queue_toast">Queued %s next from %s</string>
+    <string name="morphe_local_queue_history_button">History</string>
+    <string name="morphe_local_queue_history_title">Queue history (Last 5)</string>
+    <string name="morphe_local_queue_history_empty">No saved queue history yet</string>
+    <string name="morphe_local_queue_history_restore">Restore</string>
+    <string name="morphe_local_queue_history_play_all">Play all</string>
+    <string name="morphe_save_to_watch_later_redirect_reset_toast">Watch later redirect playlist failed; reset to default Watch later</string>
+    <string name="morphe_playlist_tags_clean">Clean</string>
+    <string name="morphe_playlist_tags_cleanup_title">Batch playlist cleanup</string>
+    <string name="morphe_playlist_tags_cleanup_desc">Safely remove videos from this playlist in batches</string>
+    <string name="morphe_playlist_tags_cleanup_first_n">Remove first N videos…</string>
+    <string name="morphe_playlist_tags_cleanup_last_n">Remove last N videos…</string>
+    <string name="morphe_playlist_tags_cleanup_filtered">Remove currently filtered (%s videos)</string>
+    <string name="morphe_playlist_tags_cleanup_count_hint">Number of videos (e.g. 50)</string>
+    <string name="morphe_playlist_tags_cleanup_confirm">Remove %s videos from %s?</string>
+    <string name="morphe_playlist_tags_cleanup_running">Removing %s videos…</string>
+    <string name="morphe_playlist_tags_cleanup_done">Removed %s videos</string>
+    <string name="morphe_playlist_tags_cleanup_failed">Could not remove videos (check login or playlist permissions)</string>
+    <string name="morphe_local_queue_history_restored">Restored queue from history</string>
 
     <!-- interaction.postimages.openPostImagesFullscreenPatch -->
     <string name="morphe_open_post_images_fullscreen_title">Open post images in fullscreen</string>
@@ -655,6 +750,10 @@ To access Settings, enable the Settings button via Navigation → Toolbar → Sh
     <string name="morphe_navigation_bar_animations_title">Enable navigation bar animations</string>
     <string name="morphe_navigation_bar_animations_summary">Animates transitions when switching between tabs</string>
     <string name="morphe_navigation_bar_glass_summary">Shows the navigation bar as a floating, rounded, translucent capsule. Not available with the Opaque navigation bar style</string>
+    <string name="morphe_navigation_bar_liquid_glass_title">Liquid Glass navigation bar</string>
+    <string name="morphe_navigation_bar_liquid_glass_summary">Adds iOS-style monochrome Light/Dark Liquid Glass specular rim refraction and elastic spring pill animation</string>
+    <string name="morphe_top_bar_liquid_glass_title">Liquid Glass upper bar</string>
+    <string name="morphe_top_bar_liquid_glass_summary">Applies matching Light/Dark monochrome Liquid Glass styling to the top toolbar and filter chip tabs</string>
     <string name="morphe_navigation_bar_glass_bottom_margin_title">Glass navigation bar bottom margin</string>
     <string name="morphe_navigation_bar_glass_bottom_margin_summary">Adjust the space between the glass navigation bar and the bottom of the screen or the system navigation</string>
     <string name="morphe_navigation_bar_glass_edge_title">Glass navigation bar edge</string>
@@ -990,8 +1089,14 @@ Settings → Playback (or Autoplay) → Autoplay next video"</string>
     <string name="morphe_hide_account_menu_filter_strings_title">Library / You bottom menu filter</string>
     <string name="morphe_hide_account_menu_filter_strings_summary">Enter the Library / You bottom menu names to filter by, separated by new lines</string>
     <string name="morphe_hide_account_menu_liked_videos_title">Hide \'Liked videos\'</string>
+    <string name="morphe_hide_account_menu_mixes_title">Hide Mix playlists in Library / You</string>
+    <string name="morphe_hide_account_menu_mixes_summary">Hides auto-generated Mix entries in the You / Library tab and Playlists list</string>
+    <string name="morphe_hide_account_menu_playlists_title">Hide other playlists in Library / You</string>
+    <string name="morphe_hide_account_menu_playlists_summary">Hides saved and custom playlists in the You / Library tab while keeping Watch later, Liked videos, and Downloads independent</string>
     <string name="morphe_hide_account_menu_privacy_tos_footer_title">Hide \'Privacy Policy\' \'Terms of Service\' footer</string>
     <string name="morphe_hide_account_menu_watch_later_title">Hide \'Watch later\'</string>
+    <string name="morphe_hide_account_menu_your_videos_title">Hide \'Your videos\'</string>
+    <string name="morphe_hide_account_menu_your_videos_summary">Hides \'Your videos\' in the You / Library tab and Playlists list</string>
     <string name="morphe_hide_album_cards_title">Hide album cards</string>
     <string name="morphe_hide_album_cards_summary">Hides the album cards under the artist description</string>
     <string name="morphe_hide_artist_cards_title">Hide artist cards</string>
@@ -1016,6 +1121,14 @@ Settings → Playback (or Autoplay) → Autoplay next video"</string>
     <string name="morphe_hide_feed_flyout_menu_title">Enable feed flyout menu filter</string>
     <string name="morphe_hide_feed_flyout_menu_filter_strings_title">Feed flyout menu filter</string>
     <string name="morphe_hide_feed_flyout_menu_filter_strings_summary">Enter the flyout menu names to filter by, separated by new lines</string>
+    <string name="morphe_hide_feed_flyout_play_on_device_title">Hide \'Play on a different device\'</string>
+    <string name="morphe_hide_feed_flyout_report_title">Hide \'Report\'</string>
+    <string name="morphe_hide_feed_flyout_download_title">Hide \'Download video\'</string>
+    <string name="morphe_hide_feed_flyout_share_title">Hide \'Share\'</string>
+    <string name="morphe_hide_feed_flyout_not_interested_title">Hide \'Not interested\'</string>
+    <string name="morphe_hide_feed_flyout_dont_recommend_channel_title">Hide \'Don\'t recommend channel\'</string>
+    <string name="morphe_hide_feed_flyout_save_to_watch_later_title">Hide \'Save to Watch Later\'</string>
+    <string name="morphe_hide_feed_flyout_save_to_playlist_title">Hide \'Save to playlist\'</string>
     <string name="morphe_hide_floating_microphone_button_title">Hide floating microphone button</string>
     <string name="morphe_hide_floating_microphone_button_summary">Hides floating microphone button in the lower-right corner of search suggestions screen</string>
     <string name="morphe_hide_get_premium_button_title">Hide \'Get Premium\' button</string>
@@ -1355,6 +1468,17 @@ To show the \'Audio Track\' menu, change \'Spoof video streams\' to any client e
     <!-- layout.hide.relatedvideooverlay.hideRelatedVideoOverlayPatch -->
     <string name="morphe_hide_player_related_videos_overlay_title">Hide \'More videos\' overlay</string>
     <string name="morphe_hide_player_related_videos_overlay_summary">Hides \'More videos\' overlay shown when swiping up in the fullscreen mode</string>
+    <string name="morphe_restore_old_related_video_overlay_title">Classic landscape swipe-up thumbnails</string>
+    <string name="morphe_restore_old_related_video_overlay_summary">Restores the larger classic swipe-up related videos layout in landscape and improves swipe-up gesture reliability</string>
+    <string name="morphe_landscape_related_video_menu_title">3-dots &amp; quick save menu in landscape overlay</string>
+    <string name="morphe_landscape_related_video_menu_summary">Adds a 3-dots menu button and long-press actions (Watch Later, Queue, Copy link) to landscape swipe-up related videos</string>
+    <string name="morphe_landscape_related_menu_title">Video actions</string>
+    <string name="morphe_landscape_action_save_watch_later">Save to Watch Later</string>
+    <string name="morphe_landscape_action_saved_watch_later">Saved to Watch Later</string>
+    <string name="morphe_landscape_action_play_now">Open video now</string>
+    <string name="morphe_landscape_action_copy_link">Copy video link</string>
+    <string name="morphe_landscape_action_link_copied">Video link copied</string>
+    <string name="morphe_landscape_action_share">Share video</string>
 
     <!-- layout.hide.relatedvideos.hideRelatedVideosPatch -->
     <string name="morphe_hide_player_related_videos_title">Hide related videos</string>
@@ -1722,6 +1846,14 @@ To show the \'Audio Track\' menu, change \'Spoof video streams\' to any client e
     <!-- layout.theme.themePatch -->
     <string name="morphe_gradient_loading_screen_title">Enable gradient loading screen</string>
     <string name="morphe_gradient_loading_screen_summary">Shows a gradient background on the loading screen instead of a solid color</string>
+    <string name="morphe_night_mode_screen_title">Night mode dimmer</string>
+    <string name="morphe_night_mode_screen_summary">Dim screen lights below system minimum brightness with an optional warm filter</string>
+    <string name="morphe_night_mode_title">Enable night mode dimmer</string>
+    <string name="morphe_night_mode_summary">Applies a touch-through screen dimmer overlay across feeds, menus, and video playback</string>
+    <string name="morphe_night_mode_intensity_title">Dim intensity</string>
+    <string name="morphe_night_mode_intensity_summary">How strongly night mode darkens the screen (5% to 85%)</string>
+    <string name="morphe_night_mode_warm_title">Warm night tint</string>
+    <string name="morphe_night_mode_warm_summary">Adds a gentle amber tint to reduce blue light glare at night</string>
     <string name="morphe_seekbar_custom_color_title">Enable custom seekbar color</string>
     <string name="morphe_seekbar_custom_color_invalid">Invalid seekbar color value</string>
     <string name="morphe_seekbar_custom_color_accent_title">Seekbar accent color</string>

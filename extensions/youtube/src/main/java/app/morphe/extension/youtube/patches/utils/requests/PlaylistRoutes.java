@@ -79,7 +79,8 @@ public final class PlaylistRoutes {
     ).compile();
 
     private static final String PLAYLIST_SEARCH_VIDEO_FIELDS =
-            "contents.playlistVideoRenderer(videoId,title,thumbnail,lengthText,shortBylineText.runs.text,videoInfo)"
+            "contents.playlistVideoRenderer(videoId,title,thumbnail,lengthText,"
+                    + "shortBylineText.runs(text,navigationEndpoint.browseEndpoint.browseId),videoInfo)"
                     + ",continuations";
     private static final String PLAYLIST_SEARCH_VIDEO_LIST_FIELDS =
             "playlistVideoListRenderer(" + PLAYLIST_SEARCH_VIDEO_FIELDS + ")";
@@ -200,6 +201,44 @@ public final class PlaylistRoutes {
             return body.toString().getBytes(StandardCharsets.UTF_8);
         } catch (JSONException ex) {
             Logger.printException(() -> "editPlaylistBody failed", ex);
+        }
+        return new byte[0];
+    }
+
+    public static byte[] batchRemovePlaylistBody(
+            String playlistId,
+            java.util.List<String> setVideoIds,
+            java.util.List<String> fallbackVideoIds
+    ) {
+        try {
+            JSONObject body = getBaseContentJson();
+            body.put("playlistId", playlistId);
+            JSONArray actions = new JSONArray();
+            if (setVideoIds != null) {
+                for (String setVideoId : setVideoIds) {
+                    if (setVideoId == null || setVideoId.isEmpty()) continue;
+                    JSONObject action = new JSONObject();
+                    action.put("action", "ACTION_REMOVE_VIDEO");
+                    action.put("setVideoId", setVideoId);
+                    actions.put(action);
+                }
+            }
+            if (fallbackVideoIds != null) {
+                for (String videoId : fallbackVideoIds) {
+                    if (videoId == null || videoId.isEmpty()) continue;
+                    JSONObject action = new JSONObject();
+                    action.put("action", "ACTION_REMOVE_VIDEO_BY_VIDEO_ID");
+                    action.put("removedVideoId", videoId);
+                    actions.put(action);
+                }
+            }
+            if (actions.length() == 0) {
+                return new byte[0];
+            }
+            body.put("actions", actions);
+            return body.toString().getBytes(StandardCharsets.UTF_8);
+        } catch (JSONException ex) {
+            Logger.printException(() -> "batchRemovePlaylistBody failed", ex);
         }
         return new byte[0];
     }

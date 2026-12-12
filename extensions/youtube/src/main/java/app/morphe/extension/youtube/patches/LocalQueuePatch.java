@@ -54,7 +54,21 @@ public final class LocalQueuePatch {
         }
     }
 
+    public static final class QueueSnapshot {
+        public final long timestampMs;
+        public final String label;
+        public final List<Item> items;
+
+        public QueueSnapshot(long timestampMs, String label, List<Item> items) {
+            this.timestampMs = timestampMs;
+            this.label = label;
+            this.items = items;
+        }
+    }
+
     private static final int MAX_ITEMS = 200;
+    private static final int MAX_HISTORY_QUEUES = 5;
+    private static final long HISTORY_SESSION_GAP_MS = 30 * 60 * 1000L;
 
     /**
      * End of a video is signaled by more than one hook, only the first one may start a video.
@@ -76,6 +90,10 @@ public final class LocalQueuePatch {
     @GuardedBy("LOCK")
     private static final Set<String> metadataLoading = new HashSet<>();
     private static volatile long lastAdvanceTime;
+    private static volatile boolean temporaryTagQueueActive;
+    private static volatile String activeHistorySessionId = "";
+    private static volatile String activeHistoryLabel = "";
+    private static volatile long lastHistoryTouchTime;
 
     @Nullable
     private static volatile Runnable changeListener;
@@ -86,6 +104,19 @@ public final class LocalQueuePatch {
         // Playback hooks are installed by Add to queue. A retained setting must not
         // enable this queue when that patch is not included.
         return AddToQueuePatch.isPatchIncluded() && Settings.QUEUE_TYPE.get() == AddToQueuePatch.QueueType.LOCAL;
+    }
+
+    private static boolean isPlaybackOverrideActive() {
+        if (isEnabled()) {
+            return true;
+        }
+        if (temporaryTagQueueActive) {
+            if (size() > 0) {
+                return true;
+            }
+            temporaryTagQueueActive = false;
+        }
+        return false;
     }
 
     public static void setListeners(Runnable onChange, Consumer<String> onMetadata) {
@@ -160,6 +191,7 @@ public final class LocalQueuePatch {
                 }
                 items.add(playNext ? 0 : items.size(), item);
                 save();
+                recordHistorySnapshotLocked(false, null);
                 fetchMetadataIfNeeded(item);
             }
 
@@ -197,11 +229,94 @@ public final class LocalQueuePatch {
     public static void clear() {
         synchronized (LOCK) {
             load();
-            if (items.isEmpty()) return;
+            if (items.isEmpty() && !temporaryTagQueueActive) return;
+            if (!items.isEmpty()) {
+                recordHistorySnapshotLocked(false, null);
+            }
             items.clear();
+            temporaryTagQueueActive = false;
+            activeHistorySessionId = "";
+            activeHistoryLabel = "";
             save();
         }
         notifyChanged();
+    }
+
+    /**
+     * Replaces the queue with the upcoming videos from an active Playlist/Watch Later tag or channel filter
+     * so pressing Next advances strictly within that filtered group.
+     */
+    public static void enqueueFilteredTagPlayback(@Nullable String sourceLabel, List<Item> upcomingItems) {
+        try {
+            synchronized (LOCK) {
+                load();
+                items.clear();
+                int count = Math.min(upcomingItems.size(), MAX_ITEMS);
+                for (int i = 0; i < count; i++) {
+                    Item src = upcomingItems.get(i);
+                    if (src != null && !src.videoId.isEmpty()) {
+                        items.add(new Item(src.videoId, src.title, src.author));
+                    }
+                }
+                temporaryTagQueueActive = !items.isEmpty();
+                String cleanLabel = (sourceLabel == null || sourceLabel.isEmpty()) ? "Filtered queue" : sourceLabel;
+                save();
+                if (!items.isEmpty()) {
+                    recordHistorySnapshotLocked(true, cleanLabel);
+                }
+            }
+            notifyChanged();
+        } catch (Exception ex) {
+            Logger.printException(() -> "enqueueFilteredTagPlayback failure", ex);
+        }
+    }
+
+    public static List<QueueSnapshot> getHistorySnapshots() {
+        synchronized (LOCK) {
+            return readHistorySnapshotsLocked();
+        }
+    }
+
+    public static void restoreHistorySnapshot(int index, boolean playFirst) {
+        String firstVideoId = null;
+        synchronized (LOCK) {
+            load();
+            List<QueueSnapshot> history = readHistorySnapshotsLocked();
+            if (index < 0 || index >= history.size()) return;
+            QueueSnapshot chosen = history.get(index);
+            if (chosen.items.isEmpty()) return;
+
+            items.clear();
+            int start = 0;
+            if (playFirst) {
+                firstVideoId = chosen.items.get(0).videoId;
+                start = 1;
+            }
+            for (int i = start; i < chosen.items.size() && items.size() < MAX_ITEMS; i++) {
+                Item src = chosen.items.get(i);
+                items.add(new Item(src.videoId, src.title, src.author));
+            }
+            temporaryTagQueueActive = true;
+            activeHistorySessionId = String.valueOf(chosen.timestampMs);
+            activeHistoryLabel = chosen.label;
+            lastHistoryTouchTime = System.currentTimeMillis();
+            save();
+        }
+        notifyChanged();
+        if (firstVideoId != null && !firstVideoId.isEmpty()) {
+            startPlayback(firstVideoId);
+            lastAdvanceTime = System.currentTimeMillis();
+        }
+        Utils.showSnackbarShort(str("morphe_local_queue_history_restored"));
+    }
+
+    public static void deleteHistorySnapshot(int index) {
+        synchronized (LOCK) {
+            List<QueueSnapshot> history = readHistorySnapshotsLocked();
+            if (index < 0 || index >= history.size()) return;
+            history.remove(index);
+            writeHistorySnapshotsLocked(history);
+        }
     }
 
     /**
@@ -223,7 +338,7 @@ public final class LocalQueuePatch {
      */
     public static boolean shouldCancelNavigation(Enum<?> navigationIntent) {
         try {
-            if (!isEnabled()) {
+            if (!isPlaybackOverrideActive()) {
                 return false;
             }
 
@@ -252,7 +367,7 @@ public final class LocalQueuePatch {
      */
     public static boolean shouldCancelEndOfVideo(Enum<?> playerStatus) {
         try {
-            if (!isEnabled() || playerStatus == null || !"ENDED".equals(playerStatus.name())) {
+            if (!isPlaybackOverrideActive() || playerStatus == null || !"ENDED".equals(playerStatus.name())) {
                 return false;
             }
 
@@ -295,6 +410,9 @@ public final class LocalQueuePatch {
             }
 
             next = items.remove(0);
+            if (items.isEmpty()) {
+                temporaryTagQueueActive = false;
+            }
             save();
         }
 
@@ -414,6 +532,109 @@ public final class LocalQueuePatch {
             Settings.LOCAL_QUEUE_ITEMS.save(array.toString());
         } catch (Exception ex) {
             Logger.printException(() -> "save failure", ex);
+        }
+    }
+
+    private static void recordHistorySnapshotLocked(boolean forceNewSession, @Nullable String explicitLabel) {
+        if (items.isEmpty()) return;
+        try {
+            long now = System.currentTimeMillis();
+            List<QueueSnapshot> history = readHistorySnapshotsLocked();
+            boolean reuseCurrent = !forceNewSession
+                    && !activeHistorySessionId.isEmpty()
+                    && (now - lastHistoryTouchTime) < HISTORY_SESSION_GAP_MS
+                    && !history.isEmpty()
+                    && String.valueOf(history.get(0).timestampMs).equals(activeHistorySessionId);
+
+            String label = explicitLabel != null && !explicitLabel.isEmpty()
+                    ? explicitLabel
+                    : (!activeHistoryLabel.isEmpty() ? activeHistoryLabel : str("morphe_queue_title"));
+            List<Item> copy = new ArrayList<>(items.size());
+            for (Item it : items) {
+                copy.add(new Item(it.videoId, it.title, it.author));
+            }
+            if (reuseCurrent) {
+                QueueSnapshot existing = history.get(0);
+                Set<String> seen = new HashSet<>();
+                List<Item> merged = new ArrayList<>();
+                for (Item it : copy) {
+                    if (seen.add(it.videoId)) merged.add(it);
+                }
+                for (Item prev : existing.items) {
+                    if (seen.add(prev.videoId) && merged.size() < MAX_ITEMS) merged.add(prev);
+                }
+                history.set(0, new QueueSnapshot(existing.timestampMs, label, merged));
+            } else {
+                activeHistorySessionId = String.valueOf(now);
+                activeHistoryLabel = label;
+                history.add(0, new QueueSnapshot(now, label, copy));
+            }
+            lastHistoryTouchTime = now;
+            while (history.size() > MAX_HISTORY_QUEUES) {
+                history.remove(history.size() - 1);
+            }
+            writeHistorySnapshotsLocked(history);
+        } catch (Exception ex) {
+            Logger.printException(() -> "recordHistorySnapshot failure", ex);
+        }
+    }
+
+    private static List<QueueSnapshot> readHistorySnapshotsLocked() {
+        List<QueueSnapshot> result = new ArrayList<>();
+        try {
+            String raw = Settings.LOCAL_QUEUE_HISTORY.get();
+            if (raw.isEmpty()) return result;
+            JSONArray array = new JSONArray(raw);
+            for (int i = 0; i < array.length() && result.size() < MAX_HISTORY_QUEUES; i++) {
+                JSONObject snapObj = array.optJSONObject(i);
+                if (snapObj == null) continue;
+                long ts = snapObj.optLong("ts", 0L);
+                String label = snapObj.optString("label", "");
+                JSONArray arr = snapObj.optJSONArray("items");
+                if (arr == null || arr.length() == 0) continue;
+                List<Item> list = new ArrayList<>(arr.length());
+                for (int j = 0; j < arr.length(); j++) {
+                    JSONObject o = arr.optJSONObject(j);
+                    if (o == null) continue;
+                    String vid = o.optString("id");
+                    if (vid.isEmpty()) continue;
+                    String t = o.optString("title");
+                    String a = o.optString("author");
+                    list.add(new Item(vid, t.isEmpty() ? null : t, a.isEmpty() ? null : a));
+                }
+                if (!list.isEmpty()) {
+                    result.add(new QueueSnapshot(ts, label, list));
+                }
+            }
+        } catch (Exception ex) {
+            Logger.printException(() -> "readHistorySnapshots failure", ex);
+        }
+        return result;
+    }
+
+    private static void writeHistorySnapshotsLocked(List<QueueSnapshot> history) {
+        try {
+            JSONArray array = new JSONArray();
+            int limit = Math.min(history.size(), MAX_HISTORY_QUEUES);
+            for (int i = 0; i < limit; i++) {
+                QueueSnapshot snap = history.get(i);
+                JSONObject snapObj = new JSONObject();
+                snapObj.put("ts", snap.timestampMs);
+                snapObj.put("label", snap.label);
+                JSONArray itemsArr = new JSONArray();
+                for (Item item : snap.items) {
+                    JSONObject o = new JSONObject();
+                    o.put("id", item.videoId);
+                    if (item.title != null) o.put("title", item.title);
+                    if (item.author != null) o.put("author", item.author);
+                    itemsArr.put(o);
+                }
+                snapObj.put("items", itemsArr);
+                array.put(snapObj);
+            }
+            Settings.LOCAL_QUEUE_HISTORY.save(array.toString());
+        } catch (Exception ex) {
+            Logger.printException(() -> "writeHistorySnapshots failure", ex);
         }
     }
 

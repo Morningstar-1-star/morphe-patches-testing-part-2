@@ -115,14 +115,20 @@ public class GetPlaylistItemsRequest {
                 return PagesResult.PARTIAL;
             }
 
-            JSONArray continuations = page.optJSONArray("continuations");
-            if (continuations == null || continuations.length() == 0) {
+            String token = extractContinuationToken(page);
+            if (token == null || token.isEmpty()) {
                 break;
             }
-            response = sendRequest(route,
-                    PlaylistRoutes.browseContinuationBody(continuations.getJSONObject(0)
-                            .getJSONObject("nextContinuationData").getString("continuation")),
-                    requestHeader);
+            byte[] contBody = PlaylistRoutes.browseContinuationBody(token);
+            response = sendRequest(route, contBody, requestHeader);
+            if (response == null) {
+                try {
+                    Thread.sleep(250);
+                } catch (InterruptedException ignored) {
+                    Thread.currentThread().interrupt();
+                }
+                response = sendRequest(route, contBody, requestHeader);
+            }
             if (response == null) {
                 return PagesResult.PARTIAL;
             }
@@ -130,8 +136,68 @@ public class GetPlaylistItemsRequest {
             page = continuationContents == null
                     ? null
                     : continuationContents.optJSONObject("playlistVideoListContinuation");
+            if (page == null) {
+                page = findAppendContinuationRenderer(response);
+            }
         }
         return PagesResult.COMPLETE;
+    }
+
+    @Nullable
+    private static String extractContinuationToken(JSONObject page) {
+        JSONArray continuations = page.optJSONArray("continuations");
+        if (continuations != null && continuations.length() > 0) {
+            JSONObject first = continuations.optJSONObject(0);
+            if (first != null) {
+                JSONObject nextData = first.optJSONObject("nextContinuationData");
+                if (nextData != null) {
+                    String token = nextData.optString("continuation");
+                    if (!token.isEmpty()) return token;
+                }
+            }
+        }
+        JSONArray contents = page.optJSONArray("contents");
+        if (contents != null) {
+            for (int j = contents.length() - 1; j >= 0; j--) {
+                JSONObject item = contents.optJSONObject(j);
+                if (item == null) continue;
+                JSONObject contItem = item.optJSONObject("continuationItemRenderer");
+                if (contItem != null) {
+                    JSONObject endpoint = contItem.optJSONObject("continuationEndpoint");
+                    if (endpoint != null) {
+                        JSONObject cmd = endpoint.optJSONObject("continuationCommand");
+                        if (cmd != null) {
+                            String token = cmd.optString("token");
+                            if (!token.isEmpty()) return token;
+                        }
+                    }
+                }
+            }
+        }
+        return null;
+    }
+
+    @Nullable
+    private static JSONObject findAppendContinuationRenderer(JSONObject response) {
+        JSONArray actions = response.optJSONArray("onResponseReceivedActions");
+        if (actions == null) return null;
+        for (int i = 0; i < actions.length(); i++) {
+            JSONObject action = actions.optJSONObject(i);
+            if (action == null) continue;
+            JSONObject append = action.optJSONObject("appendContinuationItemsAction");
+            if (append == null) continue;
+            JSONArray items = append.optJSONArray("continuationItems");
+            if (items != null) {
+                JSONObject syntheticPage = new JSONObject();
+                try {
+                    syntheticPage.put("contents", items);
+                } catch (JSONException ignored) {
+                    return null;
+                }
+                return syntheticPage;
+            }
+        }
+        return null;
     }
 
     @Nullable

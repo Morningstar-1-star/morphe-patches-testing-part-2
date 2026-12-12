@@ -22,6 +22,7 @@ import java.util.Locale;
 
 import app.morphe.extension.shared.Logger;
 import app.morphe.extension.shared.Utils;
+import app.morphe.extension.youtube.patches.notifications.CommentRepliesInbox;
 import app.morphe.extension.youtube.settings.Settings;
 
 /**
@@ -58,18 +59,32 @@ public final class SavePushNotificationsPatch {
      * @param renderers PushNotificationSupportedRenderers of a received push notification.
      */
     public static void savePushNotification(MessageLite renderers) {
-        if (!Settings.DEBUG_SAVE_PUSH_NOTIFICATIONS.get()) {
+        if (renderers == null) {
             return;
         }
-
-        try {
-            String date = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss Z", Locale.US).format(new Date());
-            String proto = Base64.getEncoder().encodeToString(renderers.toByteArray());
-
-            append(getDirectory(), date + " " + proto + "\n");
-        } catch (Exception ex) {
-            Logger.printException(() -> "savePushNotification failure", ex);
+        final boolean trackReplies = Settings.COMMENT_REPLIES_INBOX.get();
+        final boolean debugSave = Settings.DEBUG_SAVE_PUSH_NOTIFICATIONS.get();
+        if (!trackReplies && !debugSave) {
+            return;
         }
+        Utils.runOnBackgroundThread(() -> {
+            try {
+                byte[] rawBytes = renderers.toByteArray();
+                if (trackReplies) {
+                    CommentRepliesInbox.recordPushNotification(rawBytes);
+                }
+                if (!debugSave) {
+                    return;
+                }
+
+                String date = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss Z", Locale.US).format(new Date());
+                String proto = Base64.getEncoder().encodeToString(rawBytes);
+
+                append(getDirectory(), date + " " + proto + "\n");
+            } catch (Exception ex) {
+                Logger.printException(() -> "savePushNotification failure", ex);
+            }
+        });
     }
 
     /**

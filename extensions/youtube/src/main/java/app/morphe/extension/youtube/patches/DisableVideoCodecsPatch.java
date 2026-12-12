@@ -159,13 +159,23 @@ public class DisableVideoCodecsPatch {
 
         try {
             for (MediaCodecInfo info : new MediaCodecList(MediaCodecList.REGULAR_CODECS).getCodecInfos()) {
-                if (info.isEncoder() || !info.isHardwareAccelerated()) {
+                if (info.isEncoder()
+                        || !info.isHardwareAccelerated()
+                        || info.isSoftwareOnly()
+                        || Av1CodecCapabilityPolicy.isLikelySoftwareCodecName(info.getName())) {
                     continue;
                 }
                 for (String type : info.getSupportedTypes()) {
                     if (MIMETYPE_VIDEO_AV1.equalsIgnoreCase(type)) {
-                        Logger.printDebug(() -> "Found hardware AV1 decoder: " + info.getName());
-                        return true;
+                        MediaCodecInfo.VideoCapabilities caps =
+                                info.getCapabilitiesForType(type).getVideoCapabilities();
+                        boolean supports4k30 = caps != null
+                                && caps.areSizeAndRateSupported(3840, 2160, 30.0);
+                        if (Av1CodecCapabilityPolicy.isDecoderCapable(true, false, supports4k30)) {
+                            Logger.printDebug(() -> "Found 4K hardware AV1 decoder: " + info.getName());
+                            return true;
+                        }
+                        Logger.printDebug(() -> "Skipping limited AV1 decoder (no 4K30): " + info.getName());
                     }
                 }
             }

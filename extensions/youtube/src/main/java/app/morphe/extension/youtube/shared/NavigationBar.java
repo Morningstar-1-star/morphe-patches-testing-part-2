@@ -37,9 +37,11 @@ import app.morphe.extension.shared.Utils;
 import app.morphe.extension.shared.patches.components.ContextInterface;
 import app.morphe.extension.shared.spoof.SpoofAppVersionPatch;
 import app.morphe.extension.youtube.patches.ClassicSubscriptionsLayoutPatch;
+import app.morphe.extension.youtube.patches.TopBarLiquidGlass;
 import app.morphe.extension.youtube.patches.VersionCheckPatch;
 import app.morphe.extension.youtube.patches.ghostplay.GhostPlayPatch;
 import app.morphe.extension.youtube.patches.ghostplay.GhostPlayToolbarButton;
+import app.morphe.extension.youtube.patches.notifications.CommentRepliesSheet;
 import app.morphe.extension.youtube.settings.Settings;
 
 @SuppressWarnings("unused")
@@ -145,6 +147,8 @@ public final class NavigationBar {
         }
 
         toolbarResultsRef = new WeakReference<>(toolbar);
+
+        TopBarLiquidGlass.attach(layout);
 
         if (GhostPlayPatch.isPatchIncluded()) {
             GhostPlayToolbarButton.attachToToolbar(layout);
@@ -466,6 +470,12 @@ public final class NavigationBar {
                     Logger.printDebug(() -> "navigationTabLoaded: " + lastEnumName);
                     viewToButtonMap.put(navigationButtonGroup, buttonType);
                     navigationTabCreatedCallback(buttonType, navigationButtonGroup);
+                    if (buttonType == NavigationButton.NOTIFICATIONS && Settings.COMMENT_REPLIES_INBOX.get()) {
+                        navigationButtonGroup.setOnLongClickListener(v -> {
+                            CommentRepliesSheet.show(v.getContext());
+                            return true;
+                        });
+                    }
                     return;
                 }
             }

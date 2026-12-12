@@ -13,6 +13,7 @@ import static app.morphe.extension.shared.StringRef.str;
 import com.google.protobuf.MessageLite;
 
 import java.util.List;
+import java.util.Map;
 
 import app.morphe.extension.shared.Logger;
 import app.morphe.extension.shared.Utils;
@@ -39,10 +40,23 @@ public final class SaveToWatchLaterPatch {
     }
 
     /**
+     * @return The sanitized redirect playlist ID, or empty string if none/invalid.
+     */
+    private static String getSanitizedRedirectPlaylistId() {
+        String raw = Settings.SAVE_TO_WATCH_LATER_REDIRECT_PLAYLIST_ID.get();
+        if (raw == null) return "";
+        String clean = raw.trim();
+        if (clean.startsWith("VL") && clean.length() > 2) {
+            clean = clean.substring(2);
+        }
+        return WATCH_LATER_PLAYLIST_ID.equals(clean) ? "" : clean;
+    }
+
+    /**
      * @return The playlist that Watch later saves are added to.
      */
     public static String getWatchLaterPlaylistId() {
-        String redirectId = Settings.SAVE_TO_WATCH_LATER_REDIRECT_PLAYLIST_ID.get();
+        String redirectId = getSanitizedRedirectPlaylistId();
         return redirectId.isEmpty() ? WATCH_LATER_PLAYLIST_ID : redirectId;
     }
 
@@ -61,7 +75,7 @@ public final class SaveToWatchLaterPatch {
             if (!WATCH_LATER_PLAYLIST_ID.equals(playlistId)) {
                 return playlistId;
             }
-            String redirectId = Settings.SAVE_TO_WATCH_LATER_REDIRECT_PLAYLIST_ID.get();
+            String redirectId = getSanitizedRedirectPlaylistId();
             if (redirectId.isEmpty()) {
                 return playlistId;
             }
@@ -98,16 +112,36 @@ public final class SaveToWatchLaterPatch {
         }
         try {
             Utils.runOnBackgroundThread(() -> {
+                Map<String, String> headers = AuthUtils.getRequestHeader();
+                String redirectId = getSanitizedRedirectPlaylistId();
                 saveToWatchLaterRequest = SaveToWatchLaterRequest.fetchRequest(
                         videoId,
-                        AuthUtils.getRequestHeader()
+                        headers
                 );
                 Boolean result = saveToWatchLaterRequest.getResult();
+                if (result == null && !redirectId.isEmpty()) {
+                    // Redirect playlist may have been deleted or belong to a different account; retry WL directly.
+                    SaveToWatchLaterRequest fallback = SaveToWatchLaterRequest.fetchForPlaylist(
+                            videoId, WATCH_LATER_PLAYLIST_ID, headers);
+                    Boolean fallbackResult = fallback.getResult();
+                    if (fallbackResult != null) {
+                        Settings.SAVE_TO_WATCH_LATER_REDIRECT_PLAYLIST_ID.resetToDefault();
+                        Settings.SAVE_TO_WATCH_LATER_REDIRECT_PLAYLIST_TITLE.resetToDefault();
+                        Utils.showSnackbarLong(str("morphe_save_to_watch_later_redirect_reset_toast"));
+                        return;
+                    }
+                }
                 if (result != null) {
                     Utils.showSnackbarShort(str(result
                             ? "morphe_save_to_watch_later_success_toast"
                             : "morphe_save_to_watch_later_already_exists_toast"));
                 } else {
+                    String err = saveToWatchLaterRequest.getLastError();
+                    if (err != null && !err.isEmpty()) {
+                        Utils.showSnackbarLong(err);
+                    } else {
+                        Utils.showSnackbarShort(str("morphe_save_to_watch_later_error_toast"));
+                    }
                     Logger.printDebug(() -> "Could not save video, save to Watch later results are null: " + videoId);
                 }
             });
