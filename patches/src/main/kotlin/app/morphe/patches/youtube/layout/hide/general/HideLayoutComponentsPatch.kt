@@ -106,6 +106,8 @@ private const val VIEW_COUNT_FILTER =
     "Lapp/morphe/extension/youtube/patches/components/ViewCountFilter;"
 private const val VIDEO_DURATION_FILTER =
     "Lapp/morphe/extension/youtube/patches/components/VideoDurationFilter;"
+private const val WATCHED_AND_DEDUP_FILTER =
+    "Lapp/morphe/extension/youtube/patches/components/WatchedAndDedupFilter;"
 private const val CUSTOM_FILTER =
     "Lapp/morphe/extension/youtube/patches/components/CustomFilter;"
 private const val KEYWORD_FILTER =
@@ -185,6 +187,12 @@ val hideLayoutComponentsPatch = patch(
         )
 
         PreferenceScreen.COMMENTS.addPreferences(
+            SwitchPreference("morphe_comment_replies_inbox", summary = true),
+            NonInteractivePreference(
+                "morphe_open_comment_replies",
+                tag = "app.morphe.extension.youtube.settings.preference.SavedCommentRepliesPreference",
+                selectable = true
+            ),
             noTitleUnsortedPreferenceCategory(
                 SwitchPreference(
                     "morphe_hide_comments_carousel",
@@ -415,7 +423,10 @@ val hideLayoutComponentsPatch = patch(
                 SwitchPreference("morphe_hide_account_menu_badges"),
                 SwitchPreference("morphe_hide_account_menu_downloads"),
                 SwitchPreference("morphe_hide_account_menu_liked_videos"),
+                SwitchPreference("morphe_hide_account_menu_mixes", summary = true),
+                SwitchPreference("morphe_hide_account_menu_playlists", summary = true),
                 SwitchPreference("morphe_hide_account_menu_watch_later"),
+                SwitchPreference("morphe_hide_account_menu_your_videos", summary = true),
                 SwitchPreference("morphe_hide_account_menu_privacy_tos_footer")
             ),
             SwitchPreference("morphe_hide_floating_microphone_button", summary = true),
@@ -456,7 +467,16 @@ val hideLayoutComponentsPatch = patch(
         )
 
         PreferenceScreen.FEED.addPreferences(
-            SwitchPreference("morphe_hide_you_may_like_section")
+            SwitchPreference("morphe_hide_you_may_like_section"),
+            SwitchPreference("morphe_watched_hide_home_feed", summary = true),
+            ListPreference("morphe_watched_hide_home_threshold"),
+            SwitchPreference("morphe_dedup_recommendations", summary = true)
+        )
+
+        PreferenceScreen.FEED_PLAYLISTS.addPreferences(
+            SwitchPreference("morphe_watched_cleanup_watch_later", summary = true),
+            ListPreference("morphe_watched_cleanup_threshold"),
+            TextPreference("morphe_watched_cleanup_playlist_ids", inputType = InputType.TEXT_MULTI_LINE)
         )
 
         PreferenceScreen.FEED_THUMBNAILS.addPreferences(
@@ -490,8 +510,23 @@ val hideLayoutComponentsPatch = patch(
             )
         )
 
+        PreferenceScreen.PLAYER_FULLSCREEN.addPreferences(
+            SwitchPreference("morphe_restore_old_related_video_overlay", summary = true),
+            SwitchPreference("morphe_landscape_related_video_menu", summary = true),
+            SwitchPreference("morphe_landscape_swipe_up_enlarge", summary = true),
+            SwitchPreference("morphe_show_reaction_videos", summary = true)
+        )
+
         PreferenceScreen.FEED_VIDEO_MENU.addPreferences(
             noTitleUnsortedPreferenceCategory(
+                SwitchPreference("morphe_hide_feed_flyout_play_on_device"),
+                SwitchPreference("morphe_hide_feed_flyout_report"),
+                SwitchPreference("morphe_hide_feed_flyout_download"),
+                SwitchPreference("morphe_hide_feed_flyout_share"),
+                SwitchPreference("morphe_hide_feed_flyout_not_interested"),
+                SwitchPreference("morphe_hide_feed_flyout_dont_recommend_channel"),
+                SwitchPreference("morphe_hide_feed_flyout_save_to_watch_later"),
+                SwitchPreference("morphe_hide_feed_flyout_save_to_playlist"),
                 SwitchPreference("morphe_hide_feed_flyout_menu"),
                 TextPreference(
                     "morphe_hide_feed_flyout_menu_filter_strings",
@@ -529,6 +564,7 @@ val hideLayoutComponentsPatch = patch(
         addLithoFilter(KEYWORD_FILTER)
         addLithoFilter(VIEW_COUNT_FILTER)
         addLithoFilter(VIDEO_DURATION_FILTER)
+        addLithoFilter(WATCHED_AND_DEDUP_FILTER)
         addLithoFilter(CUSTOM_FILTER)
         addSpanFilter(SANITIZE_VIDEO_SUBTITLE_FILTER)
         addSpanFilter(SEARCH_LINKS_FILTER)

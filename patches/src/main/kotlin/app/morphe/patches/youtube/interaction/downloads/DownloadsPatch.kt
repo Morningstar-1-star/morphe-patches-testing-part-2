@@ -18,6 +18,7 @@ import app.morphe.patcher.extensions.InstructionExtensions.getInstruction
 import app.morphe.patcher.patch.PatchException
 import app.morphe.patcher.patch.classDefBy
 import app.morphe.patcher.patch.patch
+import app.morphe.patcher.patch.resourceXml
 import app.morphe.patcher.util.addInstructionsAtControlFlowLabel
 import app.morphe.patcher.util.addMethod
 import app.morphe.patcher.util.addPatchInterface
@@ -81,7 +82,13 @@ private val downloadsResourcePatch = patch {
                 key = "morphe_external_downloader_screen",
                 sorting = Sorting.UNSORTED,
                 preferences = setOf(
+                    NonInteractivePreference(
+                        "morphe_open_downloads_manager",
+                        tag = "app.morphe.extension.youtube.settings.preference.OpenDownloadsManagerPreference",
+                        selectable = true
+                    ),
                     ListPreference("morphe_download_mode"),
+                    SwitchPreference("morphe_in_app_download_manager", summary = true),
                     SwitchPreference("morphe_shorts_download_flyout_button", summary = true),
                     SwitchPreference("morphe_feed_download_flyout_button", summary = true),
                     SwitchPreference("morphe_download_force_4k", summary = true),
@@ -119,6 +126,36 @@ private val downloadsResourcePatch = patch {
                 "morphe_external_downloader_quick_audio_bold.xml"
             )
         )
+
+        resourceXml("AndroidManifest.xml").use { manifest ->
+            listOf(
+                "android.permission.FOREGROUND_SERVICE",
+                "android.permission.FOREGROUND_SERVICE_DATA_SYNC",
+                "android.permission.POST_NOTIFICATIONS"
+            ).forEach { permission ->
+                if (manifest.elements("uses-permission").none {
+                        it.attribute("android:name") == permission
+                    }
+                ) {
+                    manifest.root.appendChild("uses-permission") {
+                        setAttribute("android:name", permission)
+                    }
+                }
+            }
+
+            val serviceClass = "app.morphe.extension.shared.downloads.DownloadForegroundService"
+            val application = manifest.elements("application").first()
+            if (application.elements("service").none {
+                    it.attribute("android:name") == serviceClass
+                }
+            ) {
+                application.appendChild("service") {
+                    setAttribute("android:name", serviceClass)
+                    setAttribute("android:exported", "false")
+                    setAttribute("android:foregroundServiceType", "dataSync")
+                }
+            }
+        }
     }
 
     finalize {

@@ -446,9 +446,13 @@ public final class LithoFilterPatch {
             isRemovingListItem = true;
             try {
                 for (ListSectionInterface section : sections) {
-                    if (section.patch_removeListItem(item)) {
-                        Logger.printDebug(() -> "Removed list item of hidden element: " + item);
-                        return;
+                    try {
+                        if (section.patch_removeListItem(item)) {
+                            Logger.printDebug(() -> "Removed list item of hidden element: " + item);
+                            return;
+                        }
+                    } catch (IndexOutOfBoundsException ex) {
+                        Logger.printDebug(() -> "Skipped out-of-bounds section removal during layout change: " + ex.getMessage());
                     }
                 }
             } finally {
@@ -478,11 +482,15 @@ public final class LithoFilterPatch {
             if (itemList != null) {
                 isRemovingListItem = true;
                 try {
-                    itemList.remove(itemIndex);
+                    if (itemIndex >= 0 && itemIndex < itemList.size() && itemList.get(itemIndex) == item) {
+                        itemList.remove(itemIndex);
+                        Logger.printDebug(() -> "Removed list item of hidden element: " + item);
+                    }
+                } catch (IndexOutOfBoundsException ex) {
+                    Logger.printDebug(() -> "Skipped out-of-bounds list removal during layout change: " + ex.getMessage());
                 } finally {
                     isRemovingListItem = false;
                 }
-                Logger.printDebug(() -> "Removed list item of hidden element: " + item);
             }
         });
     }
@@ -567,6 +575,9 @@ public final class LithoFilterPatch {
      */
     public static void moveFilteredViewPositionsBack(ArrayList<Integer> positions, int start, int count) {
         try {
+            if (positions == null || start < 0 || start >= positions.size()) {
+                return;
+            }
             for (int i = start, size = positions.size(); i < size; i++) {
                 positions.set(i, positions.get(i) - count);
             }

@@ -28,7 +28,10 @@ import app.morphe.extension.shared.ResourceType;
 import app.morphe.extension.shared.ResourceUtils;
 import app.morphe.extension.shared.Utils;
 import app.morphe.extension.shared.settings.preference.SeekBarPreference;
+import app.morphe.extension.youtube.patches.playback.VideoProgressStore;
 import app.morphe.extension.youtube.settings.Settings;
+import app.morphe.extension.youtube.shared.PlayerType;
+import app.morphe.extension.youtube.shared.VideoState;
 
 @SuppressWarnings("unused")
 public final class HidePlayerOverlayButtonsPatch {
@@ -43,6 +46,59 @@ public final class HidePlayerOverlayButtonsPatch {
      */
     private static final int INLINE_CAPTIONS_BUTTON_CONTAINER_ID =
             ResourceUtils.getIdentifier(ResourceType.ID, "caption_toggle_container");
+    private static final int COLLAPSE_BUTTON_ID =
+            ResourceUtils.getIdentifier(ResourceType.ID, "player_collapse_button");
+    private static volatile WeakReference<ImageView> collapseButtonRef = new WeakReference<>(null);
+
+    static {
+        VideoState.getOnChange().addObserver(state -> {
+            if (state == VideoState.ENDED) {
+                VideoProgressStore.onVideoEnded(
+                        VideoInformation.getVideoId(),
+                        VideoInformation.getVideoLength()
+                );
+                if (!Settings.HIDE_COLLAPSE_BUTTON.get()
+                        && Settings.SHOW_COLLAPSE_ON_VIDEO_END.get()) {
+                    Utils.runOnMainThreadNowOrLater(HidePlayerOverlayButtonsPatch::ensureCollapseButtonVisibleOnEnd);
+                }
+            }
+        });
+    }
+
+    private static void ensureCollapseButtonVisibleOnEnd() {
+        try {
+            PlayerType type = PlayerType.getCurrent();
+            if (type == null || !type.isMaximizedOrFullscreen()) {
+                return;
+            }
+            ImageView collapse = collapseButtonRef.get();
+            if (collapse == null && COLLAPSE_BUTTON_ID != 0) {
+                var activity = Utils.getActivity();
+                if (activity != null) {
+                    View found = activity.findViewById(COLLAPSE_BUTTON_ID);
+                    if (found instanceof ImageView imageView) {
+                        collapse = imageView;
+                        collapseButtonRef = new WeakReference<>(imageView);
+                    }
+                }
+            }
+            if (collapse == null) {
+                return;
+            }
+            collapse.setVisibility(View.VISIBLE);
+            collapse.setAlpha(1f);
+            collapse.setImageAlpha(255);
+            collapse.setEnabled(true);
+            collapse.setClickable(true);
+            if (collapse.getParent() instanceof View parent && parent.getVisibility() != View.VISIBLE) {
+                parent.setVisibility(View.VISIBLE);
+                parent.setAlpha(1f);
+            }
+            collapse.bringToFront();
+        } catch (Exception ex) {
+            Logger.printException(() -> "ensureCollapseButtonVisibleOnEnd failure", ex);
+        }
+    }
 
     private static final int CONTROL_BUTTONS_BACKGROUND_OPACITY =
             SeekBarPreference.clampToRange(Settings.PLAYER_CONTROL_BUTTONS_BACKGROUND_OPACITY);
@@ -113,6 +169,7 @@ public final class HidePlayerOverlayButtonsPatch {
      * Injection point.
      */
     public static void hideCollapseButton(ImageView imageView) {
+        collapseButtonRef = new WeakReference<>(imageView);
         if (!Settings.HIDE_COLLAPSE_BUTTON.get()) return;
 
         // Make the collapse button invisible

@@ -318,6 +318,7 @@ public final class NativePlaylistQueuePatch {
     private static WeakReference<PlaylistController> shortsControllerRef = new WeakReference<>(null);
     private record RowSelection(PlaylistQueue.Entry entry, int repeatMode) {}
     private static RowSelection pendingSelection;
+    private static volatile long lastQueueFinishedAtMs;
 
     // A menu click can open the first video before a watch controller exists.
     // Keep this intent separate from an attached, usable native queue.
@@ -1857,6 +1858,11 @@ public final class NativePlaylistQueuePatch {
             pendingSelection = selection;
             Utils.runOnMainThreadDelayed(() -> {
                 if (pendingSelection == selection) {
+                    triggerRowClickFallback(index, selection);
+                }
+            }, 360L);
+            Utils.runOnMainThreadDelayed(() -> {
+                if (pendingSelection == selection) {
                     pendingSelection = null;
                 }
             }, NAVIGATION_TIMEOUT_MILLISECONDS);
@@ -2145,16 +2151,62 @@ public final class NativePlaylistQueuePatch {
         return playback != null && playback.patch_isLocalQueue() && playback == nativePlaybackRef.get();
     }
 
+    private static void triggerRowClickFallback(int index, RowSelection selection) {
+        try {
+            PlaylistController controller = readyController();
+            PlaylistQueue currentQueue = queue;
+            if (currentQueue == null || controller == null || index < 0 || index >= currentQueue.entries().size()) {
+                return;
+            }
+            if (currentQueue.entries().get(index) != selection.entry()) {
+                return;
+            }
+            String targetId = selection.entry().videoId();
+            if (targetId.equals(VideoInformation.getVideoId())) {
+                // User clicked a duplicate occurrence of the currently playing video ID.
+                pendingSelection = null;
+                if (publish(controller, currentQueue.select(index).withRepeatMode(selection.repeatMode()), true)) {
+                    refreshNotificationControls();
+                    if (VideoInformation.getVideoLength() > 0) {
+                        VideoInformation.seekTo(0L);
+                    }
+                }
+                return;
+            }
+            NativePlayback playback = playbackFor(controller);
+            Object navigator = controller.patch_getNavigator();
+            if (playback != null && playback.patch_isLocalQueue()
+                    && index == currentQueue.selectedIndex() + 1
+                    && navigator instanceof ServiceNavigator service
+                    && service.patch_canNavigateQueue(true)) {
+                service.patch_navigateQueue(true);
+                return;
+            }
+            // Fallback when native Litho/playlist click gets swallowed after queue edits/reorders.
+            LoadVideoPatch.openUrl("https://www.youtube.com/watch?v=" + targetId, false);
+        } catch (Exception ex) {
+            Logger.printException(() -> "triggerRowClickFallback failure", ex);
+        }
+    }
+
     /**
      * Injection point.
      * <p>
      * -1 retains the native watch-window policy for playback that we do not own.
      */
     public static int nativeQueueNavigationAvailability(DirectQueueNavigator navigator, Object request) {
-        if (!ownsNativePlayback(navigator) || !isQueuePlaybackIntent(navigator.patch_getQueueNavigationIntent(request))) {
+        Enum<?> intent = navigator.patch_getQueueNavigationIntent(request);
+        if (!ownsNativePlayback(navigator) || !isQueuePlaybackIntent(intent)) {
             return -1;
         }
-        return navigator.patch_canNavigateNativeQueue(request) ? 1 : 0;
+        if (navigator.patch_canNavigateNativeQueue(request)) {
+            return 1;
+        }
+        if (shouldFallbackToYoutubeAutoplay(intent)) {
+            lastQueueFinishedAtMs = System.currentTimeMillis();
+            return -1;
+        }
+        return 0;
     }
 
     /**
@@ -2163,7 +2215,50 @@ public final class NativePlaylistQueuePatch {
      * Called only after the native queue has committed a non-null target descriptor.
      */
     public static boolean retainCommittedQueueNavigation(DirectQueueNavigator navigator, Object request) {
-        return ownsNativePlayback(navigator) && isQueuePlaybackIntent(navigator.patch_getQueueNavigationIntent(request));
+        Enum<?> intent = navigator.patch_getQueueNavigationIntent(request);
+        if (!ownsNativePlayback(navigator) || !isQueuePlaybackIntent(intent)) {
+            return false;
+        }
+        if (shouldFallbackToYoutubeAutoplay(intent)) {
+            lastQueueFinishedAtMs = System.currentTimeMillis();
+            return false;
+        }
+        return true;
+    }
+
+    private static boolean shouldFallbackToYoutubeAutoplay(@Nullable Enum<?> intent) {
+        PlaylistQueue currentQueue = queue;
+        if (!Settings.AUTOPLAY_AFTER_QUEUE.get() || intent == null || currentQueue == null) {
+            return false;
+        }
+        String name = intent.name();
+        if (!"AUTONAV".equals(name) && !"AUTOPLAY".equals(name)) {
+            return false;
+        }
+        return currentQueue.source() == null
+                && currentQueue.repeatMode() == PlaylistQueue.REPEAT_OFF
+                && currentQueue.selectedIndex() >= currentQueue.entries().size() - 1;
+    }
+
+    @Nullable
+    public static String peekNextVideoId() {
+        PlaylistQueue currentQueue = queue;
+        if (!AddToQueuePatch.isNativeQueueEnabled() || currentQueue == null || isQueueSuspended()) {
+            return null;
+        }
+        int nextIdx = currentQueue.selectedIndex() + 1;
+        if (nextIdx >= 0 && nextIdx < currentQueue.entries().size()) {
+            return currentQueue.entries().get(nextIdx).videoId();
+        }
+        if (currentQueue.repeatMode() == PlaylistQueue.REPEAT_ALL && !currentQueue.entries().isEmpty()) {
+            return currentQueue.entries().get(0).videoId();
+        }
+        return null;
+    }
+
+    public static boolean wasRecentlyFinished() {
+        long finished = lastQueueFinishedAtMs;
+        return finished > 0L && (System.currentTimeMillis() - finished) < 30_000L;
     }
 
     private static boolean isQueuePlaybackIntent(@Nullable Enum<?> intent) {
@@ -2323,8 +2418,7 @@ public final class NativePlaylistQueuePatch {
 
             // Check again at activation: a previously revealed button must never
             // remove the current item or race an in-flight row navigation.
-            if (index == queue.selectedIndex() || pendingSelection != null || dragSession != null
-                    || queue.entries().get(index).videoId().equals(VideoInformation.getVideoId())) {
+            if (index == queue.selectedIndex() || pendingSelection != null || dragSession != null) {
                 return null;
             }
 
@@ -3738,8 +3832,7 @@ public final class NativePlaylistQueuePatch {
                 }
             }
 
-            if (index != source.selectedIndex()
-                    && !entry.videoId().equals(VideoInformation.getVideoId())) {
+            if (index != source.selectedIndex()) {
                 video.addSwipeButtons(swipeToRemove);
             }
 

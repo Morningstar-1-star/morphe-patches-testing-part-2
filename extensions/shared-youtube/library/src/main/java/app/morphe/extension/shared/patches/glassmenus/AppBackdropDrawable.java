@@ -30,7 +30,10 @@ import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.annotation.RequiresApi;
 
+import app.morphe.extension.shared.Utils;
+import app.morphe.extension.shared.settings.SharedYouTubeSettings;
 import app.morphe.extension.shared.theme.ThemeUtils;
+import app.morphe.extension.shared.ui.Dim;
 import app.morphe.extension.shared.ui.glass.GlassBackdrop;
 
 /**
@@ -71,7 +74,16 @@ final class AppBackdropDrawable extends Drawable {
 
     private void setRenderEffect() {
         if (blurRadius > 0) {
-            node.setRenderEffect(RenderEffect.createBlurEffect(blurRadius, blurRadius, Shader.TileMode.CLAMP));
+            Rect b = getBounds();
+            final float cornerPx = Dim.dp(16);
+            node.setRenderEffect(GlassBackdrop.createFrostedChain(
+                    blurRadius,
+                    SharedYouTubeSettings.GLASS_MENUS_LIQUID.get(),
+                    b.width(),
+                    b.height(),
+                    cornerPx,
+                    cornerPx,
+                    Utils.isDarkModeEnabled()));
         }
     }
 

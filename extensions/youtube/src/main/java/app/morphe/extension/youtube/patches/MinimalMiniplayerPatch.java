@@ -1655,6 +1655,7 @@ public final class MinimalMiniplayerPatch {
         if (glass != null && glassContainerRef.get() == container) return glass;
 
         glass = new GlassCapsuleDrawable(container, GLASS_HOST, GLASS_OPACITY_SCALE);
+        glass.setLiquidGlass(Settings.NAVIGATION_BAR_LIQUID_GLASS.get());
         glassRef = new WeakReference<>(glass);
         glassContainerRef = new WeakReference<>(container);
         glassOriginalBackground = null;
@@ -1835,6 +1836,14 @@ public final class MinimalMiniplayerPatch {
                 collectViewsBehind(container);
                 if (glassBackdrop == null) {
                     glassBackdrop = new GlassBackdrop("GlassMinimalMiniplayer", GLASS_BLUR_RADIUS);
+                }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    final float corner = glassCornerRadius(container.getHeight());
+                    glassBackdrop.setLiquidRefraction(
+                            Settings.NAVIGATION_BAR_LIQUID_GLASS.get(),
+                            corner,
+                            corner,
+                            Utils.isDarkModeEnabled());
                 }
                 glassBackdrop.draw(canvas, container, viewsBehind, background);
             } catch (Exception ex) {

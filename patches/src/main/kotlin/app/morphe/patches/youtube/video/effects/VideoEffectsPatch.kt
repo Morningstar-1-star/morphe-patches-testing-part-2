@@ -8,6 +8,9 @@
 package app.morphe.patches.youtube.video.effects
 
 import app.morphe.patcher.patch.patch
+import app.morphe.patches.shared.misc.settings.preference.NonInteractivePreference
+import app.morphe.patches.shared.misc.settings.preference.PreferenceScreenPreference
+import app.morphe.patches.shared.misc.settings.preference.PreferenceScreenPreference.Sorting
 import app.morphe.patches.shared.misc.settings.preference.SwitchPreference
 import app.morphe.patches.shared.misc.videoeffects.videoEffectsPatch
 import app.morphe.patches.youtube.layout.flyout.flyoutPatch
@@ -59,6 +62,25 @@ val videoEffectsPatch = videoEffectsPatch(
     executeBlock = {
         addPlayerFlyoutMenuPreferences(
             SwitchPreference("morphe_video_effect_button_flyout", titleKey = "morphe_show_video_effect_menu_title")
+        )
+        PreferenceScreen.VIDEO_PICTURE.addPreferences(
+            PreferenceScreenPreference(
+                key = "morphe_night_mode_screen",
+                sorting = Sorting.UNSORTED,
+                preferences = setOf(
+                    SwitchPreference("morphe_night_mode", summary = true),
+                    NonInteractivePreference(
+                        key = "morphe_night_mode_intensity",
+                        tag = "app.morphe.extension.shared.settings.preference.SeekBarPreference"
+                    ),
+                    SwitchPreference("morphe_night_mode_warm", summary = true),
+                    NonInteractivePreference(
+                        key = "morphe_night_mode_warmth",
+                        tag = "app.morphe.extension.shared.settings.preference.SeekBarPreference"
+                    ),
+                    SwitchPreference("morphe_night_mode_player_only", summary = true)
+                )
+            )
         )
     }
 )

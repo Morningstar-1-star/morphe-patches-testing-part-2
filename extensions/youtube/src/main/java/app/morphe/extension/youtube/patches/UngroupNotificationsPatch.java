@@ -19,6 +19,7 @@ import java.util.List;
 
 import app.morphe.extension.shared.ByteTrieSearch;
 import app.morphe.extension.shared.Logger;
+import app.morphe.extension.youtube.patches.notifications.CommentRepliesInbox;
 import app.morphe.extension.youtube.patches.notifications.InboxResponseFlattener;
 import app.morphe.extension.youtube.patches.notifications.PlayedVideoTracker;
 import app.morphe.extension.youtube.settings.Settings;
@@ -57,8 +58,15 @@ public final class UngroupNotificationsPatch {
     @Nullable
     public static byte[] ungroupNotifications(@Nullable byte[] body) {
         try {
-            if (body != null && Settings.UNGROUP_NOTIFICATIONS.get() && isInboxResponse(body)) {
-                return InboxResponseFlattener.flatten(body);
+            final boolean ungroup = Settings.UNGROUP_NOTIFICATIONS.get();
+            final boolean captureReplies = Settings.COMMENT_REPLIES_INBOX.get();
+            if (body != null && (ungroup || captureReplies) && isInboxResponse(body)) {
+                if (captureReplies) {
+                    CommentRepliesInbox.recordInboxResponseAsync(body);
+                }
+                if (ungroup) {
+                    return InboxResponseFlattener.flatten(body);
+                }
             }
         } catch (Throwable ex) {
             Logger.printException(() -> "ungroupNotifications failure", ex);
@@ -72,7 +80,9 @@ public final class UngroupNotificationsPatch {
     @Nullable
     public static Iterable<?> ungroupNotifications(@Nullable Iterable<?> parts) {
         try {
-            if (parts == null || !Settings.UNGROUP_NOTIFICATIONS.get()) {
+            final boolean ungroup = Settings.UNGROUP_NOTIFICATIONS.get();
+            final boolean captureReplies = Settings.COMMENT_REPLIES_INBOX.get();
+            if (parts == null || (!ungroup && !captureReplies)) {
                 return parts;
             }
             byte[] header = bytes(parts, RESPONSE_CONTEXT_HEADER_LENGTH);
@@ -86,6 +96,12 @@ public final class UngroupNotificationsPatch {
             }
             byte[] body = bytes(parts, Integer.MAX_VALUE);
             if (body == null) {
+                return parts;
+            }
+            if (captureReplies) {
+                CommentRepliesInbox.recordInboxResponseAsync(body);
+            }
+            if (!ungroup) {
                 return parts;
             }
             byte[] flattened = InboxResponseFlattener.flatten(body);

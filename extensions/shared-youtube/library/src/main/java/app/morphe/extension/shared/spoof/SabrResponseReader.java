@@ -11,6 +11,8 @@ import androidx.annotation.Nullable;
 
 import java.nio.ByteBuffer;
 
+import app.morphe.extension.shared.Logger;
+
 /**
  * Reads a UMP response for its stream protection status and whether it has media. Media parts
  * are skipped without copying them, and parts and headers can be split across any number of chunks.
@@ -45,7 +47,7 @@ public final class SabrResponseReader {
 
     private static final int PART_MEDIA = 21;
     private static final int PART_STREAM_PROTECTION_STATUS = 58;
-    private static final int MAX_COPIED_PART_SIZE = 1024;
+    private static final int MAX_COPIED_PART_SIZE = SabrPartBufferPolicy.MAX_COPIED_PART_SIZE;
 
     /**
      * A part type that the player does not know, so it skips the part.
@@ -152,11 +154,14 @@ public final class SabrResponseReader {
                         && partRemaining <= buffer.remaining() && !buffer.isReadOnly()) {
                     editor.editPart(buffer, buffer.position(), (int) partRemaining);
                 } else if (partType == PART_STREAM_PROTECTION_STATUS || isListenedPart(partType)) {
-                    if (partRemaining > MAX_COPIED_PART_SIZE) {
-                        throw new IllegalStateException("Part " + partType + " is too large: " + partRemaining);
+                    byte[] allocated = SabrPartBufferPolicy.allocateCopiedPart(partRemaining);
+                    if (allocated == null) {
+                        Logger.printDebug(() -> "Skipping oversized SABR part " + partType + ": " + partRemaining);
+                        copiedPart = null;
+                    } else {
+                        copiedPart = allocated;
+                        copiedPartLength = 0;
                     }
-                    copiedPart = new byte[(int) partRemaining];
-                    copiedPartLength = 0;
                 }
             }
 

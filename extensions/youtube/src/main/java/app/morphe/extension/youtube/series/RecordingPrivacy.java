@@ -16,6 +16,7 @@ import java.util.UUID;
 
 import app.morphe.extension.shared.Logger;
 import app.morphe.extension.shared.Utils;
+import app.morphe.extension.youtube.patches.playback.AccountSwitchPlaybackKeeper;
 import app.morphe.extension.youtube.settings.Settings;
 
 /** Reads the native current-account provider; never reads names, tokens or request headers. */
@@ -82,6 +83,9 @@ public final class RecordingPrivacy {
             Logger.printException(() -> "refresh failure", ex);
         }
         policy.observe(account, incognito, Settings.SERIES_TRACKER_RECORD_PROGRESS.get());
+        if (account != null && !incognito) {
+            AccountSwitchPlaybackKeeper.onAccountIdentityObserved(account);
+        }
     }
 
     static synchronized boolean allowsRecording() {

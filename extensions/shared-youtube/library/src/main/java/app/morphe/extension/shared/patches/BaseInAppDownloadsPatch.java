@@ -80,10 +80,10 @@ public class BaseInAppDownloadsPatch {
      * The visionOS streams need no JavaScript challenge, whose unsolved streams the server sends slowly.
      */
     public static final List<ClientType> DOWNLOAD_CLIENTS = List.of(
+            ClientType.TV_DASH,
+            ClientType.ANDROID_VR_DASH,
             ClientType.VISIONOS_1_03,
             ClientType.VISIONOS_1_02,
-            ClientType.ANDROID_VR_DASH,
-            ClientType.TV_DASH,
             ClientType.ANDROID_CREATOR,
             ClientType.TV_SIMPLY
     );
@@ -788,10 +788,16 @@ public class BaseInAppDownloadsPatch {
      */
     @Nullable
     private static ByteString fetchStoryboards(String videoId, ClientType savedClient) {
-        for (ClientType client : DOWNLOAD_CLIENTS) {
+        final long deadlineMs = android.os.SystemClock.elapsedRealtime() + 3_000L;
+        int attempts = 0;
+        for (ClientType client : List.of(ClientType.ANDROID_CREATOR, ClientType.TV_DASH)) {
             if (client == savedClient) {
                 continue;
             }
+            if (attempts >= 2 || android.os.SystemClock.elapsedRealtime() >= deadlineMs) {
+                break;
+            }
+            attempts++;
 
             try {
                 StreamingDataRequest.StreamData streams = StreamingDataRequest.fetchRequestForDownload(

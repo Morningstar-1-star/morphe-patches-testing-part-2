@@ -118,9 +118,10 @@ public class PlaylistPatch {
                             ? QueueManager.addToQueueWithReloadEntries
                             : QueueManager.addToQueueEntries;
                 } else {
+                    // Keep both Add (for intentional duplicate occurrences) and Remove available.
                     customActionsEntries = canReload
-                            ? QueueManager.removeFromQueueWithReloadEntries
-                            : QueueManager.removeFromQueueEntries;
+                            ? QueueManager.addAndRemoveWithReloadEntries
+                            : QueueManager.addAndRemoveEntries;
                 }
                 buildBottomSheetDialog(context, customActionsEntries);
             }
@@ -245,7 +246,7 @@ public class PlaylistPatch {
                     }
                     showSnackbar(fetchFailedCreate);
                 } else {
-                    String setVideoId = lastVideoIds.get(currentVideoId);
+                    String setVideoId = remove ? lastVideoIds.get(currentVideoId) : null;
                     String fetchedSetVideoId = EditPlaylistRequest.fetchRequestIfNeeded(currentVideoId,
                             currentPlaylistId, setVideoId, AuthUtils.getRequestHeader()).getResult();
                     Logger.printDebug(() -> "fetchedSetVideoId: " + fetchedSetVideoId);
@@ -551,6 +552,23 @@ public class PlaylistPatch {
         public static final QueueManager[] removeFromQueueWithReloadEntries = {
                 REMOVE_FROM_QUEUE,
                 REMOVE_FROM_QUEUE_AND_OPEN_QUEUE,
+                REMOVE_FROM_QUEUE_AND_RELOAD_VIDEO,
+                OPEN_QUEUE,
+                SAVE_QUEUE,
+        };
+
+        public static final QueueManager[] addAndRemoveEntries = {
+                ADD_TO_QUEUE,
+                ADD_TO_QUEUE_AND_PLAY_VIDEO,
+                REMOVE_FROM_QUEUE,
+                OPEN_QUEUE,
+                SAVE_QUEUE,
+        };
+
+        public static final QueueManager[] addAndRemoveWithReloadEntries = {
+                ADD_TO_QUEUE,
+                ADD_TO_QUEUE_AND_PLAY_VIDEO,
+                REMOVE_FROM_QUEUE,
                 REMOVE_FROM_QUEUE_AND_RELOAD_VIDEO,
                 OPEN_QUEUE,
                 SAVE_QUEUE,

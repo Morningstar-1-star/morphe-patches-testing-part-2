@@ -136,6 +136,7 @@ val miniplayerPatch = patch(
             copyResources("miniplayer", ResourceGroup("drawable", "morphe_miniplayer_restore_badge.xml"))
             preferences += SwitchPreference("morphe_miniplayer_restore_session", summary = true)
         }
+        preferences += SwitchPreference("morphe_keep_playing_on_account_switch", summary = true)
         preferences += SwitchPreference("morphe_miniplayer_disable_resuming", summary = true)
         preferences += SwitchPreference("morphe_miniplayer_hide_title")
         preferences += SwitchPreference("morphe_miniplayer_swipe_up_expand", summary = true)

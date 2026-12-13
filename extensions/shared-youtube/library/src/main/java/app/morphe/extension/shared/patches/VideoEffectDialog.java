@@ -11,6 +11,7 @@ import static app.morphe.extension.shared.StringRef.str;
 
 import android.content.Context;
 import android.view.Window;
+import android.widget.LinearLayout;
 import android.widget.ListView;
 
 import androidx.annotation.ColorInt;
@@ -37,31 +38,45 @@ public final class VideoEffectDialog {
      * Share of the screen height the list may take up, so the video above it stays visible.
      */
     private static final int MAX_LIST_HEIGHT_PERCENT = 40;
+    private static final int COMPACT_LIST_HEIGHT_PERCENT = 30;
 
     private VideoEffectDialog() {
     }
 
     /**
-     * @param backgroundColor   Color of the sheet, or null for the default color.
+     * @param backgroundColor    Color of the sheet, or null for the default color.
      * @param onVideoNeedsReload Called with the dialog when an effect is selected for a video that
-     *                          started without an effect, which shows effects only after it loads again.
+     *                           started without an effect, which shows effects only after it loads again.
      * @return The dialog, which is not shown yet.
      */
     public static SheetBottomDialog.SlideDialog create(Context context,
                                                        @Nullable @ColorInt Integer backgroundColor,
                                                        int animationDuration,
                                                        Consumer<SheetBottomDialog.SlideDialog> onVideoNeedsReload) {
+        return create(context, backgroundColor, animationDuration, onVideoNeedsReload, null);
+    }
+
+    /**
+     * Overload allowing app-specific inline player controls (such as YouTube player-level Night Mode)
+     * inside the same Video Effects bottom sheet without obscuring the video above it.
+     */
+    public static SheetBottomDialog.SlideDialog create(Context context,
+                                                       @Nullable @ColorInt Integer backgroundColor,
+                                                       int animationDuration,
+                                                       Consumer<SheetBottomDialog.SlideDialog> onVideoNeedsReload,
+                                                       @Nullable Consumer<LinearLayout> extraControlsBuilder) {
         SheetBottomDialog.DraggableLinearLayout mainLayout =
                 SheetBottomDialog.createMainLayout(context, backgroundColor);
         mainLayout.setPadding(Dim.dp16, 0, Dim.dp16, Dim.dp16);
         mainLayout.addView(SheetBottomDialog.createTitle(
                 context, str("morphe_video_effect_title"), ThemeUtils.getAppForegroundColor()));
 
+        final int listHeightPct = extraControlsBuilder != null ? COMPACT_LIST_HEIGHT_PERCENT : MAX_LIST_HEIGHT_PERCENT;
         ListView listView = new ListView(context) {
             @Override
             protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
                 super.onMeasure(widthMeasureSpec, MeasureSpec.makeMeasureSpec(
-                        Dim.pctHeight(MAX_LIST_HEIGHT_PERCENT), MeasureSpec.AT_MOST));
+                        Dim.pctHeight(listHeightPct), MeasureSpec.AT_MOST));
             }
         };
         listView.setDivider(null);
@@ -70,6 +85,21 @@ public final class VideoEffectDialog {
 
         SheetBottomDialog.SlideDialog dialog = SheetBottomDialog.createSlideDialog(
                 context, mainLayout, animationDuration);
+
+        if (extraControlsBuilder != null) {
+            try {
+                LinearLayout extraContainer = new LinearLayout(context);
+                extraContainer.setOrientation(LinearLayout.VERTICAL);
+                extraControlsBuilder.accept(extraContainer);
+                if (extraContainer.getChildCount() > 0) {
+                    android.widget.ScrollView scroller = SheetBottomDialog.createCappedScrollView(context, 42);
+                    scroller.addView(extraContainer);
+                    mainLayout.addView(scroller);
+                }
+            } catch (Exception ex) {
+                Logger.printException(() -> "VideoEffectDialog extra controls failure", ex);
+            }
+        }
 
         listView.setOnItemClickListener((parent, view, position, id) -> {
             try {

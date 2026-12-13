@@ -26,11 +26,13 @@ import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Iterator;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 
 import app.morphe.extension.shared.Logger;
@@ -100,6 +102,11 @@ final class YouTubeChatSource implements Runnable {
     private final Listener listener;
     private final Set<String> seenIds = new LinkedHashSet<>();
     private final ArrayDeque<String> seenIdOrder = new ArrayDeque<>();
+    private final Map<String, Long> recentTextMs = new HashMap<>();
+    private final ArrayDeque<String> recentTextOrder = new ArrayDeque<>();
+    private static final long LIVE_TEXT_DEDUP_WINDOW_MS = 12_000L;
+    private static final long TIMED_TEXT_BUCKET_MS = 4_000L;
+    private static final int MAX_RECENT_TEXT_KEYS = 400;
 
     private volatile boolean stopped;
     @Nullable
@@ -241,8 +248,7 @@ final class YouTubeChatSource implements Runnable {
                 consecutiveFailures = 0;
                 // The shown comments still fit when playback only ran past the loaded chat.
                 if (seeked || beforeWindow) {
-                    seenIds.clear();
-                    seenIdOrder.clear();
+                    resetDedupState();
                     timedComments.reset();
                     listener.onReplayReset(videoId);
                 }
@@ -314,7 +320,7 @@ final class YouTubeChatSource implements Runnable {
 
             // One page each update, so a long update is not taken for a seek.
             timedComments.loadNextPage();
-            List<NiconicoComment> timedNearby = timedComments.takeNearby(videoTimeMs);
+            List<NiconicoComment> timedNearby = deduplicate(timedComments.takeNearby(videoTimeMs));
             if (!timedNearby.isEmpty() && !stopped) {
                 listener.onComments(videoId, timedNearby, 0);
             }
@@ -349,7 +355,7 @@ final class YouTubeChatSource implements Runnable {
                 }
                 lastVideoTimeMs = videoTimeMs;
 
-                List<NiconicoComment> nearby = timedComments.takeNearby(videoTimeMs);
+                List<NiconicoComment> nearby = deduplicate(timedComments.takeNearby(videoTimeMs));
                 if (!nearby.isEmpty()) {
                     listener.onComments(videoId, nearby, 0);
                 }
@@ -752,9 +758,29 @@ final class YouTubeChatSource implements Runnable {
         }
     }
 
+    private void resetDedupState() {
+        seenIds.clear();
+        seenIdOrder.clear();
+        recentTextMs.clear();
+        recentTextOrder.clear();
+    }
+
     private List<NiconicoComment> deduplicate(List<NiconicoComment> comments) {
-        List<NiconicoComment> result = new ArrayList<>();
+        return filterAndDeduplicate(comments, seenIds, seenIdOrder, recentTextMs, recentTextOrder,
+                System.currentTimeMillis());
+    }
+
+    static List<NiconicoComment> filterAndDeduplicate(List<NiconicoComment> comments,
+                                                      Set<String> seenIds,
+                                                      ArrayDeque<String> seenIdOrder,
+                                                      Map<String, Long> recentTextMs,
+                                                      ArrayDeque<String> recentTextOrder,
+                                                      long nowMs) {
+        List<NiconicoComment> result = new ArrayList<>(comments.size());
         for (NiconicoComment comment : comments) {
+            if (TimedComments.isMeaninglessPunctuationOrNoise(comment.text())) {
+                continue;
+            }
             if (comment.id() != null && !comment.id().isEmpty()) {
                 if (!seenIds.add(comment.id())) {
                     continue;
@@ -764,9 +790,42 @@ final class YouTubeChatSource implements Runnable {
                     seenIds.remove(seenIdOrder.removeFirst());
                 }
             }
+            String norm = normalizeForDedup(comment.text());
+            if (!norm.isEmpty()) {
+                if (comment.videoOffsetMs() >= 0) {
+                    long bucket = comment.videoOffsetMs() / TIMED_TEXT_BUCKET_MS;
+                    String bucketKey = bucket + "|" + norm;
+                    if (recentTextMs.containsKey(bucketKey)) {
+                        continue;
+                    }
+                    recordRecentTextKey(bucketKey, nowMs, recentTextMs, recentTextOrder);
+                } else {
+                    Long lastShown = recentTextMs.get(norm);
+                    if (lastShown != null && Math.abs(nowMs - lastShown) < LIVE_TEXT_DEDUP_WINDOW_MS) {
+                        continue;
+                    }
+                    recordRecentTextKey(norm, nowMs, recentTextMs, recentTextOrder);
+                }
+            }
             result.add(comment);
         }
         return result;
+    }
+
+    private static void recordRecentTextKey(String key, long timestampMs,
+                                            Map<String, Long> recentTextMs,
+                                            ArrayDeque<String> recentTextOrder) {
+        if (!recentTextMs.containsKey(key)) {
+            recentTextOrder.addLast(key);
+        }
+        recentTextMs.put(key, timestampMs);
+        while (recentTextOrder.size() > MAX_RECENT_TEXT_KEYS) {
+            recentTextMs.remove(recentTextOrder.removeFirst());
+        }
+    }
+
+    private static String normalizeForDedup(String text) {
+        return text.trim().toLowerCase(java.util.Locale.ROOT).replaceAll("\\s+", " ");
     }
 
     static JSONObject parseYoutubeConfig(String html) throws JSONException {
@@ -1083,7 +1142,9 @@ final class YouTubeChatSource implements Runnable {
         }
 
         ParsedMessage message = parseMessage(renderer.optJSONObject("message"));
-        if (message.text.isEmpty() || message.text.length() > MAX_COMMENT_LENGTH) {
+        if (message.text.isEmpty()
+                || message.text.length() > MAX_COMMENT_LENGTH
+                || TimedComments.isMeaninglessPunctuationOrNoise(message.text)) {
             return null;
         }
 

@@ -11,6 +11,7 @@
 package app.morphe.extension.youtube.swipecontrols.controller;
 
 import android.app.Activity;
+import android.content.res.Configuration;
 import android.util.TypedValue;
 import android.view.View;
 
@@ -98,11 +99,15 @@ public final class SwipeZonesController {
     public Rectangle getEffectiveSwipeRect() {
         maybeAttachPlayerBoundsListener();
         Rectangle p = playerRect != null ? playerRect : fallbackScreenRect.get();
+        final boolean landscape = host.getResources().getConfiguration().orientation == Configuration.ORIENTATION_LANDSCAPE;
+        // Reserve generous bottom edge height in landscape so swipe-up related-videos gestures
+        // are not intercepted by volume/brightness vertical swipe controls.
+        final int bottomDeadZone = landscape ? Math.max(dp80, Math.round(p.height * 0.28f)) : dp80;
         return new Rectangle(
                 p.x + dp20,
                 p.y + dp40,
                 p.width - 2 * dp20,
-                p.height - dp20 - dp80
+                Math.max(dp40, p.height - dp20 - bottomDeadZone)
         );
     }
 

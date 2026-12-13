@@ -184,8 +184,47 @@ public final class GlassNavigationBarLayout {
      * @param labelId     The id of the label of a button, or 0 if not known.
      * @param hidden      The buttons hidden because they do not fit.
      */
+    private static final int MAX_CACHED_BUTTONS = 12;
+    private static WeakReference<ViewGroup> cachedTabsRef = new WeakReference<>(null);
+    @Nullable
+    private static Buttons cachedMeasuredButtons;
+    private static int cachedTabsWidth = -1;
+    private static int cachedTabsHeight = -1;
+    private static int cachedChildCount = -1;
+    private static int cachedHiddenSize = -1;
+    private static int cachedIcon0Id;
+    private static int cachedLabelId;
+    private static final View[] cachedChildRefs = new View[MAX_CACHED_BUTTONS];
+    private static final int[] cachedChildVisibilities = new int[MAX_CACHED_BUTTONS];
+
     public static Buttons measureButtons(ViewGroup tabs, int[] iconIds, int labelId, Set<View> hidden) {
         final int count = tabs.getChildCount();
+        final int tabsWidth = tabs.getWidth();
+        final int tabsHeight = tabs.getHeight();
+        if (cachedMeasuredButtons != null
+                && cachedMeasuredButtons.isValid()
+                && cachedTabsRef.get() == tabs
+                && tabsWidth > 0 && tabsWidth == cachedTabsWidth && tabsHeight == cachedTabsHeight
+                && count <= MAX_CACHED_BUTTONS
+                && count == cachedChildCount
+                && hidden.size() == cachedHiddenSize
+                && iconIds[0] == cachedIcon0Id
+                && labelId == cachedLabelId
+                && !tabs.isLayoutRequested()) {
+            boolean sameChildren = true;
+            for (int i = 0; i < count; i++) {
+                View child = tabs.getChildAt(i);
+                if (cachedChildRefs[i] != child
+                        || cachedChildVisibilities[i] != child.getVisibility()
+                        || child.isLayoutRequested()) {
+                    sameChildren = false;
+                    break;
+                }
+            }
+            if (sameChildren) {
+                return cachedMeasuredButtons;
+            }
+        }
         List<View> buttons = new ArrayList<>(count);
         int[] contentWidths = new int[count];
         int contentTop = Integer.MAX_VALUE;
@@ -249,7 +288,26 @@ public final class GlassNavigationBarLayout {
         for (View button : buttons) {
             minWidth = Math.max(minWidth, button.getMinimumWidth());
         }
-        return new Buttons(buttons, contentWidth, minWidth, contentTop, contentBottom);
+        Buttons result = new Buttons(buttons, contentWidth, minWidth, contentTop, contentBottom);
+        if (result.isValid() && tabsWidth > 0 && count <= MAX_CACHED_BUTTONS) {
+            cachedTabsRef = new WeakReference<>(tabs);
+            cachedMeasuredButtons = result;
+            cachedTabsWidth = tabsWidth;
+            cachedTabsHeight = tabsHeight;
+            cachedChildCount = count;
+            cachedHiddenSize = hidden.size();
+            cachedIcon0Id = iconIds[0];
+            cachedLabelId = labelId;
+            for (int i = 0; i < count; i++) {
+                View child = tabs.getChildAt(i);
+                cachedChildRefs[i] = child;
+                cachedChildVisibilities[i] = child.getVisibility();
+            }
+            Arrays.fill(cachedChildRefs, count, MAX_CACHED_BUTTONS, null);
+        } else {
+            cachedMeasuredButtons = null;
+        }
+        return result;
     }
 
     /**

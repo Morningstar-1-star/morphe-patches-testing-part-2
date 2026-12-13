@@ -78,7 +78,8 @@ final class SabrReadaheadLimit {
      * Bytes per millisecond of media of the recently received formats, by itag.
      * The formats of all streams are counted together, which can only lower the limit.
      */
-    private static final Map<Integer, FormatBitrate> bitrates = new HashMap<>();
+    private static final SabrReadaheadPolicy readaheadPolicy =
+            new SabrReadaheadPolicy(Runtime.getRuntime().maxMemory());
 
     private static long lastLoggedLimitMs;
 
@@ -133,15 +134,7 @@ final class SabrReadaheadLimit {
             }
 
             final double bytesPerMs = (double) contentLength / durationMs;
-            synchronized (bitrates) {
-                FormatBitrate bitrate = bitrates.get(itag);
-                if (bitrate == null) {
-                    bitrate = new FormatBitrate();
-                    bitrates.put(itag, bitrate);
-                }
-                bitrate.bytesPerMs = Math.max(bytesPerMs, bitrate.bytesPerMs * BITRATE_DECAY);
-                bitrate.receivedTime = SystemClock.elapsedRealtime();
-            }
+            readaheadPolicy.recordFormatBitrate(itag, bytesPerMs, SystemClock.elapsedRealtime());
         } catch (IOException ex) {
             Logger.printInfo(() -> "Could not read media header", ex);
         }
@@ -151,23 +144,7 @@ final class SabrReadaheadLimit {
      * @return The largest readahead that fits in the heap, or the max readahead if the bitrate is not known yet.
      */
     private static long getReadaheadLimitMs() {
-        final long now = SystemClock.elapsedRealtime();
-        double bytesPerMs = 0;
-        synchronized (bitrates) {
-            Iterator<FormatBitrate> iterator = bitrates.values().iterator();
-            while (iterator.hasNext()) {
-                FormatBitrate bitrate = iterator.next();
-                if (now - bitrate.receivedTime > FORMAT_EXPIRATION_MS) {
-                    iterator.remove();
-                } else {
-                    bytesPerMs += bitrate.bytesPerMs;
-                }
-            }
-        }
-        if (bytesPerMs <= 0) {
-            return MAX_READAHEAD_MS;
-        }
-        return Math.max(MIN_READAHEAD_MS, Math.min(MAX_READAHEAD_MS, (long) (MAX_BUFFERED_BYTES / bytesPerMs)));
+        return readaheadPolicy.getReadaheadLimitMs(SystemClock.elapsedRealtime());
     }
 
     /**

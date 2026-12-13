@@ -415,8 +415,17 @@ internal fun spoofVideoStreamsPatch(
         // data source, which continues from the last byte it got after the transfer is paused. Playback
         // takes the pause as an error of the stream.
         PriorityDataSourceOpenFingerprint.let {
+            val openIndex = it.instructionMatches.last().index
+            it.method.findInstructionIndicesReversedOrThrow(Opcode.RETURN_WIDE)
+                .filter { returnIndex -> returnIndex > openIndex }
+                .forEach { returnIndex ->
+                    it.method.addInstruction(
+                        returnIndex,
+                        "invoke-static { }, $EXTENSION_CLASS->onPriorityDataSourceOpenExit()V"
+                    )
+                }
             it.method.addInstruction(
-                it.instructionMatches.last().index,
+                openIndex,
                 "invoke-static { }, $EXTENSION_CLASS->onPriorityDataSourceOpen()V"
             )
         }
@@ -437,8 +446,8 @@ internal fun spoofVideoStreamsPatch(
             val dataSpecType = it.instructionMatches[1].methodReference.parameterTypes[1]
             val dataSpecField = it.classDef.fields.first { field -> field.type == dataSpecType }
 
-            val helperMethod = it.classDef.addMethod(
-                name = "patch_checkStreamResponse",
+            fun addStreamCheckHelper(methodName: String, pauseHookMethod: String) = it.classDef.addMethod(
+                name = methodName,
                 accessFlags = listOf(AccessFlags.PRIVATE, AccessFlags.STATIC),
                 parameters = listOf(it.classDef.type),
                 smali = """
@@ -455,7 +464,8 @@ internal fun spoofVideoStreamsPatch(
                     throw v0
                     :check_range
                     iget-wide v0, p0, $remainingBytesField
-                    invoke-static { v0, v1 }, $EXTENSION_CLASS->isLimitedStreamRangeFinished(J)Z
+                    move-object/from16 v2, p0
+                    invoke-static { v2, v0, v1 }, $EXTENSION_CLASS->$pauseHookMethod(Ljava/lang/Object;J)Z
                     move-result v0
                     if-eqz v0, :keep_reading
                     new-instance v0, $pauseExceptionType
@@ -467,6 +477,15 @@ internal fun spoofVideoStreamsPatch(
                 """
             )
 
+            val startHelperMethod = addStreamCheckHelper(
+                methodName = "patch_checkStreamResponseStart",
+                pauseHookMethod = "shouldPauseStreamBeforeRead"
+            )
+            val endHelperMethod = addStreamCheckHelper(
+                methodName = "patch_checkStreamResponseEnd",
+                pauseHookMethod = "shouldPauseStreamAfterRemainingCleared"
+            )
+
             // The response is read into a byte array or a buffer, with the index of the match that reads
             // the next part of the response. The buffer read is found with the byte array read, so it is
             // matched first, before the byte array read is changed.
@@ -475,7 +494,7 @@ internal fun spoofVideoStreamsPatch(
                 // and the hook at the start of the method.
                 read.method.addInstruction(
                     read.instructionMatches.last().index + 1,
-                    "invoke-static/range { p0 .. p0 }, $helperMethod"
+                    "invoke-static/range { p0 .. p0 }, $endHelperMethod"
                 )
 
                 val readMatch = read.instructionMatches[readMatchIndex]
@@ -493,7 +512,7 @@ internal fun spoofVideoStreamsPatch(
 
                 read.method.addInstruction(
                     0,
-                    "invoke-static/range { p0 .. p0 }, $helperMethod"
+                    "invoke-static/range { p0 .. p0 }, $startHelperMethod"
                 )
             }
         }

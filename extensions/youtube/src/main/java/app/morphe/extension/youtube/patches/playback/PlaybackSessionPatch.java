@@ -48,8 +48,10 @@ import app.morphe.extension.youtube.patches.CommandRouterPatch;
 import app.morphe.extension.youtube.patches.CommandRouterPatch.CommandRouter;
 import app.morphe.extension.youtube.patches.MinimalMiniplayerPatch;
 import app.morphe.extension.youtube.patches.MiniplayerPatch.MiniplayerType;
+import app.morphe.extension.youtube.patches.NightModeOverlay;
 import app.morphe.extension.youtube.patches.OpenShortsInRegularPlayerPatch.ShortsPlayerType;
 import app.morphe.extension.youtube.patches.OpenVideosFullscreenHookPatch;
+import app.morphe.extension.youtube.patches.ReactionVideosTrigger;
 import app.morphe.extension.youtube.patches.VideoInformation;
 import app.morphe.extension.youtube.patches.queue.NativePlaylistQueuePatch;
 import app.morphe.extension.youtube.settings.Settings;
@@ -188,6 +190,9 @@ public final class PlaybackSessionPatch {
 
     public static void initialize(Activity activity, @Nullable Bundle state) {
         try {
+            if (AccountSwitchPlaybackKeeper.isEnabled()) {
+                Utils.runOnMainThreadDelayed(() -> AccountSwitchPlaybackKeeper.attemptContinueAfterSwitch(0), 300L);
+            }
             if (enabled()) initializeActivity(activity, state);
         } catch (Exception ex) {
             Logger.printException(() -> "Playback session initialization failed", ex);
@@ -220,15 +225,24 @@ public final class PlaybackSessionPatch {
     }
 
     public static void attachAccount(AccountProvider provider) {
-        if (enabled()) accountProvider = new WeakReference<>(provider);
+        if (enabled() || AccountSwitchPlaybackKeeper.isEnabled()) {
+            accountProvider = new WeakReference<>(provider);
+            AccountSwitchPlaybackKeeper.observePlayback(currentAccount());
+        }
     }
 
     public static void observeWatchPlayer(View view) {
-        if (enabled() && watchPlayerView.get() != view) watchPlayerView = new WeakReference<>(view);
+        NightModeOverlay.onWatchPlayerAttached(view);
+        ReactionVideosTrigger.onWatchPlayerAttached(view);
+        if ((enabled() || AccountSwitchPlaybackKeeper.isEnabled()) && watchPlayerView.get() != view) {
+            watchPlayerView = new WeakReference<>(view);
+        }
     }
 
     public static void attachMediaSession(MediaSession session) {
-        if (enabled()) mediaSession = new WeakReference<>(session);
+        if (enabled() || AccountSwitchPlaybackKeeper.isEnabled()) {
+            mediaSession = new WeakReference<>(session);
+        }
     }
 
     public static void attachPlaylist(PlaylistReader reader) {
@@ -278,6 +292,10 @@ public final class PlaybackSessionPatch {
         }
     }
 
+    static {
+        // Keep AccountSwitchPlaybackKeeper initialized even when startup restore is disabled.
+    }
+
     private static void update(@Nullable PlaybackSessionSnapshot snapshot) {
         if (storage == null || Objects.equals(saved, snapshot)) return;
         if (snapshot == null) {
@@ -308,6 +326,7 @@ public final class PlaybackSessionPatch {
     }
 
     public static void videoTimeChanged(long ignoredTime) {
+        AccountSwitchPlaybackKeeper.observePlayback(currentAccount());
         if (enabled()) Utils.runOnMainThreadNowOrLater(() -> save(false));
     }
 
@@ -402,6 +421,7 @@ public final class PlaybackSessionPatch {
 
     /** Called before native code tears down a miniplayer explicitly closed by the user. */
     public static void onMiniplayerDismissed() {
+        AccountSwitchPlaybackKeeper.onUserDismissedPlayer();
         Activity activity = owner.get();
         if (!enabled() || activity == null || !activity.hasWindowFocus()) return;
         try {
@@ -570,6 +590,15 @@ public final class PlaybackSessionPatch {
                 return;
             }
             if (!account.equals(snapshot.account())) {
+                if (AccountSwitchPlaybackKeeper.isEnabled()) {
+                    AccountSwitchPlaybackKeeper.handOffFromSessionSnapshot(
+                            snapshot.account(),
+                            snapshot.videoId(),
+                            snapshot.playlistId(),
+                            snapshot.positionMilliseconds(),
+                            snapshot.kind() == PlaybackSessionSnapshot.Kind.LIVE
+                    );
+                }
                 cancelStartup();
                 Logger.printDebug(() -> "Playback session belongs to a different account");
                 return;

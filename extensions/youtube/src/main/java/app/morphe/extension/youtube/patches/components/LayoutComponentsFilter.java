@@ -156,6 +156,39 @@ public final class LayoutComponentsFilter extends Filter {
     private static final FrameLayout.LayoutParams EMPTY_LAYOUT_PARAMS = new FrameLayout.LayoutParams(0, 0);
     private static final boolean HIDE_SHOW_MORE_BUTTON_ENABLED = Settings.HIDE_SHOW_MORE_BUTTON.get();
 
+    /**
+     * Resolved resource keys for feed 3-dot flyout menu items.
+     * Note: menu_offline_placeholder is intentionally excluded so conditional download
+     * resolution keeps working for both online and downloaded videos.
+     */
+    private static final String[] FLYOUT_DOWNLOAD_RESOURCES = {
+            "add_video_to_offline",
+            "menu_add_to_offline"
+    };
+    private static final String[] FLYOUT_PLAY_ON_DEVICE_RESOURCES = {
+            "menu_cast",
+            "watch_on_tv",
+            "mdx_watch_on_tv",
+            "play_on_tv"
+    };
+    private static final String[] FLYOUT_REPORT_RESOURCES = {
+            "report",
+            "menu_report",
+            "report_video",
+            "flag_video"
+    };
+    private static final String[] FLYOUT_SHARE_RESOURCES = {
+            "share",
+            "menu_share"
+    };
+    private static final String[] FLYOUT_NOT_INTERESTED_RESOURCES = {
+            "not_interested",
+            "menu_not_interested"
+    };
+    private static final String[] FLYOUT_DONT_RECOMMEND_RESOURCES = {
+            "dont_recommend_channel",
+            "menu_dont_recommend_channel"
+    };
     private static final boolean HIDE_YOUTUBE_DOODLES_ENABLED = Settings.HIDE_YOUTUBE_DOODLES.get();
 
     /**
@@ -170,11 +203,13 @@ public final class LayoutComponentsFilter extends Filter {
      * Part of the name of the mix icon on the thumbnail of a card, such as "yt_outline_experimental_mix_black_24".
      */
     private static final String LOCKUP_MIX_ICON = "_mix_";
+    private static final String LOCKUP_RADIO_ICON = "_radio_";
 
     /**
      * Template of the cards of a newer layout, which have no url of the mix.
      */
     private static final String LOCKUP_TEMPLATE = "lockup.e";
+    private static final String VIDEO_LOCKUP_TEMPLATE = "video_lockup_with_attachment.e";
 
     /**
      * Icon of the 'Members only' badge of the videos of channel memberships.
@@ -288,6 +323,54 @@ public final class LayoutComponentsFilter extends Filter {
             MEMBERS_ONLY_CHIP_ID
     );
 
+    private static final ByteArrayFilterGroupList libraryItemGroupList = new ByteArrayFilterGroupList();
+    static {
+        libraryItemGroupList.addAll(
+                new ByteArrayFilterGroup(
+                        Settings.HIDE_ACCOUNT_MENU_BADGES,
+                        "/youtube/app_shell/badges_thumbnail",
+                        "FEtrophies"
+                ),
+                new ByteArrayFilterGroup(
+                        Settings.HIDE_ACCOUNT_MENU_DOWNLOADS,
+                        "yt_outline_download_black",
+                        "yt_outline_experimental_download_black",
+                        "/youtube/app_shell/download_background",
+                        "FEdownloads"
+                ),
+                new ByteArrayFilterGroup(
+                        Settings.HIDE_ACCOUNT_MENU_LIKED_VIDEOS,
+                        "/youtube/app_shell/thumb_up_background",
+                        "/playlist?list=LL",
+                        "VLLL"
+                ),
+                new ByteArrayFilterGroup(
+                        Settings.HIDE_ACCOUNT_MENU_MIXES,
+                        "_mix_",
+                        "yt_outline_radio",
+                        "yt_outline_experimental_radio",
+                        "?list=RD",
+                        "&list=RD",
+                        "VLRD"
+                ),
+                new ByteArrayFilterGroup(
+                        Settings.HIDE_ACCOUNT_MENU_WATCH_LATER,
+                        "/youtube/app_shell/clock_background",
+                        "/playlist?list=WL",
+                        "VLWL"
+                ),
+                new ByteArrayFilterGroup(
+                        Settings.HIDE_ACCOUNT_MENU_YOUR_VIDEOS,
+                        "FEmy_videos",
+                        "/youtube/app_shell/your_videos",
+                        "yt_outline_play_arrow_half_circle",
+                        "yt_outline_experimental_play_arrow_half_circle",
+                        "yt_outline_video_library",
+                        "yt_outline_experimental_video_library"
+                )
+        );
+    }
+
     private static final ByteArrayFilterGroup mixPlaylistsBuffersExceptions = new ByteArrayFilterGroup(
             null,
             "cell_description_body",
@@ -297,7 +380,8 @@ public final class LayoutComponentsFilter extends Filter {
     private static final ByteArrayFilterGroup mixPlaylistUrlBuffer = new ByteArrayFilterGroup(
             null,
             "?list=RD",
-            "&list=RD"
+            "&list=RD",
+            "VLRD"
     );
 
     @Nullable
@@ -383,7 +467,6 @@ public final class LayoutComponentsFilter extends Filter {
     private final ByteArrayFilterGroup summaryCardBuffer;
     private final StringFilterGroup exploreTopicsShelf;
     private final StringFilterGroup libraryItem;
-    private final ByteArrayFilterGroupList libraryItemGroupList = new ByteArrayFilterGroupList();
     private final StringFilterGroup linearLayout;
     private final ByteArrayFilterGroupList linearLayoutGroupList = new ByteArrayFilterGroupList();
     private final StringFilterGroup liveStream;
@@ -432,36 +515,10 @@ public final class LayoutComponentsFilter extends Filter {
         );
 
         // Built-in items of the 'You' tab, such as 'Downloads'. They are lockups, so the bottom menu
-        // filter can't match their names. The settings are checked by the buffer groups.
+        // filter can't match their names. The settings are checked by the buffer groups in libraryItemGroupList.
         libraryItem = new StringFilterGroup(
                 null,
                 "video_lockup_with_attachment.e"
-        );
-
-        // The titles are localized, so the items are found by their thumbnail, icon, playlist or page.
-        // Newer layouts of the 'You' tab show a thumbnail instead of the icon.
-        libraryItemGroupList.addAll(
-                new ByteArrayFilterGroup(
-                        Settings.HIDE_ACCOUNT_MENU_BADGES,
-                        "/youtube/app_shell/badges_thumbnail",
-                        "FEtrophies"
-                ),
-                new ByteArrayFilterGroup(
-                        Settings.HIDE_ACCOUNT_MENU_DOWNLOADS,
-                        "yt_outline_download_black",
-                        "yt_outline_experimental_download_black",
-                        "/youtube/app_shell/download_background"
-                ),
-                new ByteArrayFilterGroup(
-                        Settings.HIDE_ACCOUNT_MENU_LIKED_VIDEOS,
-                        "/youtube/app_shell/thumb_up_background",
-                        "/playlist?list=LL"
-                ),
-                new ByteArrayFilterGroup(
-                        Settings.HIDE_ACCOUNT_MENU_WATCH_LATER,
-                        "/youtube/app_shell/clock_background",
-                        "/playlist?list=WL"
-                )
         );
 
         // The 'Invite others to message' card of the Messages section shown at the top of
@@ -1169,9 +1226,20 @@ public final class LayoutComponentsFilter extends Filter {
 
         if (matchedGroup == libraryItem) {
             // Only check the whole lockup, for the same reason as the live streams.
-            return isLockupRoot(path)
-                    && NavigationButton.getSelectedNavigationButton(contextInterface) == NavigationButton.LIBRARY
-                    && libraryItemGroupList.check(buffer).isFiltered();
+            if (!isLockupRoot(path)
+                    || NavigationButton.getSelectedNavigationButton(contextInterface) != NavigationButton.LIBRARY) {
+                return false;
+            }
+            if (libraryItemGroupList.check(buffer).isFiltered()) {
+                return true;
+            }
+            if (Settings.HIDE_MIX_PLAYLISTS.get()
+                    && (mixPlaylistUrlBuffer.check(buffer).isFiltered()
+                    || isMixCard(FeedVideoCardsPatch.getElementText(buffer), buffer))) {
+                return true;
+            }
+            return Settings.HIDE_ACCOUNT_MENU_PLAYLISTS.get()
+                    && isYouTabPlaylistToHide(FeedVideoCardsPatch.getElementText(buffer), buffer);
         }
 
         if (matchedGroup == linearLayout) {
@@ -1298,7 +1366,10 @@ public final class LayoutComponentsFilter extends Filter {
      */
     public static boolean filterMixPlaylists(@Nullable byte[] buffer) {
         try {
-            if (!Settings.HIDE_MIX_PLAYLISTS.get()) {
+            final boolean hideMixGlobal = Settings.HIDE_MIX_PLAYLISTS.get();
+            final boolean hideMixInLibrary = Settings.HIDE_ACCOUNT_MENU_MIXES.get()
+                    && NavigationButton.getSelectedNavigationButton() == NavigationButton.LIBRARY;
+            if (!hideMixGlobal && !hideMixInLibrary) {
                 return false;
             }
 
@@ -1384,17 +1455,43 @@ public final class LayoutComponentsFilter extends Filter {
 
     private static void hideAccountItem(View textView, CharSequence menuTitleCharSequence, int[] depths) {
         try {
-            if (!Settings.HIDE_ACCOUNT_MENU.get() || menuTitleCharSequence == null) return;
-            if (accountMenuFilterStrings.isEmpty()) return;
+            if (menuTitleCharSequence == null) return;
 
             String menuTitleString = menuTitleCharSequence.toString();
-
             boolean matches = false;
-            String menuTitleLower = menuTitleString.toLowerCase(Locale.ROOT);
-            for (String filter : accountMenuFilterStrings) {
-                if (menuTitleLower.contains(filter.toLowerCase(Locale.ROOT))) {
+
+            if (Settings.HIDE_ACCOUNT_MENU.get() && !accountMenuFilterStrings.isEmpty()) {
+                String menuTitleLower = menuTitleString.toLowerCase(Locale.ROOT);
+                for (String filter : accountMenuFilterStrings) {
+                    if (menuTitleLower.contains(filter.toLowerCase(Locale.ROOT))) {
+                        matches = true;
+                        break;
+                    }
+                }
+            }
+
+            if (!matches) {
+                String normalized = normalizeMenuTitle(menuTitleString);
+                if (Settings.HIDE_ACCOUNT_MENU_YOUR_VIDEOS.get()
+                        && matchesFlyoutOption(normalized, new String[]{"my_videos_title", "menu_your_videos"},
+                        "your videos")) {
                     matches = true;
-                    break;
+                } else if (Settings.HIDE_ACCOUNT_MENU_DOWNLOADS.get()
+                        && matchesFlyoutOption(normalized, new String[]{"offline_videos_title", "downloads_title"},
+                        "downloads")) {
+                    matches = true;
+                } else if (Settings.HIDE_ACCOUNT_MENU_LIKED_VIDEOS.get()
+                        && matchesFlyoutOption(normalized, new String[]{"liked_videos_title"},
+                        "liked videos")) {
+                    matches = true;
+                } else if (Settings.HIDE_ACCOUNT_MENU_WATCH_LATER.get()
+                        && matchesFlyoutOption(normalized, new String[]{"watch_later_title"},
+                        "watch later")) {
+                    matches = true;
+                } else if (Settings.HIDE_ACCOUNT_MENU_PLAYLISTS.get()
+                        && matchesFlyoutOption(normalized, new String[]{"playlists_title"},
+                        "playlists")) {
+                    matches = true;
                 }
             }
             if (!matches) return;
@@ -1609,8 +1706,7 @@ public final class LayoutComponentsFilter extends Filter {
      */
     @Nullable
     public static CharSequence hideFlyoutMenu(@Nullable CharSequence menuTitleCharSequence) {
-        if (menuTitleCharSequence == null || !Settings.HIDE_FEED_FLYOUT_MENU.get()
-                || flyoutMenuFilterStrings.isEmpty()) {
+        if (menuTitleCharSequence == null || !isAnyFeedFlyoutFilterEnabled()) {
             return menuTitleCharSequence;
         }
 
@@ -1633,8 +1729,7 @@ public final class LayoutComponentsFilter extends Filter {
      * @param menuTitleCharSequence raw text
      */
     public static void hideFlyoutMenu(TextView menuTextView, CharSequence menuTitleCharSequence) {
-        if (menuTitleCharSequence == null || !Settings.HIDE_FEED_FLYOUT_MENU.get()
-                || flyoutMenuFilterStrings.isEmpty()
+        if (menuTitleCharSequence == null || !isAnyFeedFlyoutFilterEnabled()
                 || !(menuTextView.getParent() instanceof View parentView)) {
             return;
         }
@@ -1657,8 +1752,7 @@ public final class LayoutComponentsFilter extends Filter {
      * @param menuTitleCharSequence title of the item
      */
     public static void hideFlyoutMenu(Menu menu, int menuItemId, @Nullable CharSequence menuTitleCharSequence) {
-        if (menuTitleCharSequence == null || !Settings.HIDE_FEED_FLYOUT_MENU.get()
-                || flyoutMenuFilterStrings.isEmpty()) {
+        if (menuTitleCharSequence == null || !isAnyFeedFlyoutFilterEnabled()) {
             return;
         }
 
@@ -1681,7 +1775,7 @@ public final class LayoutComponentsFilter extends Filter {
      * @param menuItems resolved items of one item of the menu
      */
     public static Iterable<?> hideFlyoutMenuItems(Iterable<?> menuItems) {
-        if (!Settings.HIDE_FEED_FLYOUT_MENU.get() || flyoutMenuFilterStrings.isEmpty()) {
+        if (!isAnyFeedFlyoutFilterEnabled()) {
             return menuItems;
         }
 
@@ -1750,7 +1844,9 @@ public final class LayoutComponentsFilter extends Filter {
      * Injection point.
      */
     public static boolean hideInRelatedVideos(boolean original) {
-        return !Settings.HIDE_FILTER_BAR_IN_RELATED_VIDEOS.get() && original;
+        return !Settings.HIDE_FILTER_BAR_IN_RELATED_VIDEOS.get()
+                && !Settings.RESTORE_OLD_RELATED_VIDEO_OVERLAY.get()
+                && original;
     }
 
     /**
@@ -1841,9 +1937,34 @@ public final class LayoutComponentsFilter extends Filter {
      */
     public static byte[] hideMixCards(byte[] bytes) {
         try {
-            if (Settings.HIDE_MIX_PLAYLISTS.get() && isMixCard(bytes)) {
+            final boolean hideMixGlobal = Settings.HIDE_MIX_PLAYLISTS.get();
+            final boolean isLibraryTab = NavigationButton.getSelectedNavigationButton() == NavigationButton.LIBRARY;
+            final boolean hideLibraryItems = isLibraryTab && (
+                    Settings.HIDE_ACCOUNT_MENU_MIXES.get()
+                    || Settings.HIDE_ACCOUNT_MENU_PLAYLISTS.get()
+                    || Settings.HIDE_ACCOUNT_MENU_YOUR_VIDEOS.get()
+                    || Settings.HIDE_ACCOUNT_MENU_DOWNLOADS.get()
+                    || Settings.HIDE_ACCOUNT_MENU_LIKED_VIDEOS.get()
+                    || Settings.HIDE_ACCOUNT_MENU_WATCH_LATER.get()
+                    || Settings.HIDE_ACCOUNT_MENU_BADGES.get()
+            );
+            if (!hideMixGlobal && !hideLibraryItems) {
+                return bytes;
+            }
+
+            final String elementText = FeedVideoCardsPatch.getElementText(bytes);
+            if ((hideMixGlobal || (isLibraryTab && Settings.HIDE_ACCOUNT_MENU_MIXES.get()))
+                    && isMixCard(elementText, bytes)) {
                 Logger.printDebug(() -> "Hiding mix playlist card");
                 return EMPTY_BYTE_ARRAY;
+            }
+
+            if (hideLibraryItems && isLibraryCardTemplate(elementText)) {
+                if (libraryItemGroupList.check(bytes).isFiltered()
+                        || (Settings.HIDE_ACCOUNT_MENU_PLAYLISTS.get() && isYouTabPlaylistToHide(elementText, bytes))) {
+                    Logger.printDebug(() -> "Hiding library item card");
+                    return EMPTY_BYTE_ARRAY;
+                }
             }
         } catch (Exception ex) {
             Logger.printException(() -> "hideMixCards failure", ex);
@@ -1852,26 +1973,96 @@ public final class LayoutComponentsFilter extends Filter {
         return bytes;
     }
 
+    private static boolean isLibraryCardTemplate(String elementText) {
+        return !elementText.contains("section_list")
+                && !elementText.contains("horizontal_shelf")
+                && (elementText.contains(LOCKUP_TEMPLATE)
+                || elementText.contains(VIDEO_LOCKUP_TEMPLATE)
+                || elementText.contains("compact_playlist")
+                || elementText.contains("compact_list_item")
+                || elementText.contains("library_item"));
+    }
+
+    private static boolean isYouTabPlaylistToHide(String elementText, byte[] buffer) {
+        if (elementText.contains("list=WL") || elementText.contains("VLWL") || elementText.contains("clock_background")
+                || elementText.contains("list=LL") || elementText.contains("VLLL") || elementText.contains("thumb_up_background")
+                || elementText.contains("FEmy_videos") || elementText.contains("/youtube/app_shell/your_videos")
+                || elementText.contains("FEtrophies") || elementText.contains("badges_thumbnail")
+                || elementText.contains("FEdownloads") || elementText.contains("download_background")
+                || elementText.contains("yt_outline_download") || elementText.contains("yt_outline_experimental_download")
+                || elementText.contains("FEhistory")
+                || elementText.contains("list=RD") || elementText.contains("VLRD")
+                || elementText.contains(LOCKUP_MIX_ICON) || elementText.contains(LOCKUP_RADIO_ICON)) {
+            return false;
+        }
+        if (elementText.contains("/playlist?list=PL")
+                || elementText.contains("/playlist?list=OL")
+                || elementText.contains("VLPL")
+                || elementText.contains("VLOL")
+                || elementText.contains("VLUU")) {
+            return true;
+        }
+        if (!elementText.contains(LOCKUP_TEMPLATE) && !elementText.contains(VIDEO_LOCKUP_TEMPLATE)) {
+            return false;
+        }
+        try {
+            ElementModel model = Element.parseFrom(buffer).getType().getComponentType().getModel();
+            if (!model.hasLockupModel()) {
+                return false;
+            }
+            LockupViewModel lockup = model.getLockupModel().getViewModel().getLockupViewModel();
+            if (lockup.getContentType() != LOCKUP_CONTENT_TYPE_PLAYLIST) {
+                return false;
+            }
+            String contentId = lockup.getContentId();
+            return !contentId.isEmpty()
+                    && !contentId.startsWith("WL")
+                    && !contentId.startsWith("LL")
+                    && !contentId.startsWith(MIX_PLAYLIST_ID_PREFIX);
+        } catch (InvalidProtocolBufferException ex) {
+            return false;
+        }
+    }
+
     /**
      * @return If the element is a mix of the card layout (lockup.e), which has the id of the mix
      *         but no url of the mix.
      */
-    private static boolean isMixCard(byte[] buffer) throws InvalidProtocolBufferException {
-        // The mix icon is checked first, so that only the few cards with the icon are parsed.
-        final String elementText = FeedVideoCardsPatch.getElementText(buffer);
-        if (!elementText.contains(LOCKUP_TEMPLATE) || !elementText.contains(LOCKUP_MIX_ICON)) {
+    private static boolean isMixCard(byte[] buffer) {
+        return isMixCard(FeedVideoCardsPatch.getElementText(buffer), buffer);
+    }
+
+    private static boolean isMixCard(String elementText, byte[] buffer) {
+        if (!elementText.contains(LOCKUP_TEMPLATE)
+                && !elementText.contains(VIDEO_LOCKUP_TEMPLATE)
+                && !elementText.contains("compact_playlist")) {
             return false;
         }
-
-        ElementModel model = Element.parseFrom(buffer).getType().getComponentType().getModel();
-        if (!model.hasLockupModel()) {
+        final boolean hasMixMarker = elementText.contains(LOCKUP_MIX_ICON)
+                || elementText.contains(LOCKUP_RADIO_ICON)
+                || elementText.contains("VLRD")
+                || elementText.contains("?list=RD")
+                || elementText.contains("&list=RD");
+        if (!hasMixMarker) {
             return false;
         }
+        if (elementText.contains(VIDEO_LOCKUP_TEMPLATE) || elementText.contains("compact_playlist")) {
+            return true;
+        }
 
-        // A video can have the id of a mix in its tap command, so the content type is checked too.
-        LockupViewModel lockup = model.getLockupModel().getViewModel().getLockupViewModel();
-        return lockup.getContentType() == LOCKUP_CONTENT_TYPE_PLAYLIST
-                && lockup.getContentId().startsWith(MIX_PLAYLIST_ID_PREFIX);
+        try {
+            ElementModel model = Element.parseFrom(buffer).getType().getComponentType().getModel();
+            if (!model.hasLockupModel()) {
+                return elementText.contains("VLRD") || elementText.contains("list=RD");
+            }
+
+            // A video can have the id of a mix in its tap command, so the content type is checked too.
+            LockupViewModel lockup = model.getLockupModel().getViewModel().getLockupViewModel();
+            return lockup.getContentType() == LOCKUP_CONTENT_TYPE_PLAYLIST
+                    && lockup.getContentId().startsWith(MIX_PLAYLIST_ID_PREFIX);
+        } catch (InvalidProtocolBufferException ex) {
+            return false;
+        }
     }
 
     /**
@@ -2171,9 +2362,88 @@ public final class LayoutComponentsFilter extends Filter {
      * or the items of a downloaded video. The placeholder is therefore never filtered, otherwise the menu
      * leaves it out and never shows the items it is replaced with. Those items are filtered instead.
      */
+    private static boolean isAnyFeedFlyoutFilterEnabled() {
+        return (Settings.HIDE_FEED_FLYOUT_MENU.get() && !flyoutMenuFilterStrings.isEmpty())
+                || Settings.HIDE_FEED_FLYOUT_PLAY_ON_DEVICE.get()
+                || Settings.HIDE_FEED_FLYOUT_REPORT.get()
+                || Settings.HIDE_FEED_FLYOUT_DOWNLOAD.get()
+                || Settings.HIDE_FEED_FLYOUT_SHARE.get()
+                || Settings.HIDE_FEED_FLYOUT_NOT_INTERESTED.get()
+                || Settings.HIDE_FEED_FLYOUT_DONT_RECOMMEND_CHANNEL.get()
+                || Settings.HIDE_FEED_FLYOUT_SAVE_TO_WATCH_LATER.get()
+                || Settings.HIDE_FEED_FLYOUT_SAVE_TO_PLAYLIST.get();
+    }
+
+    private static String normalizeMenuTitle(String title) {
+        return title.replace('\u2019', '\'').replace('\u2018', '\'').trim();
+    }
+
+    private static boolean matchesFlyoutOption(String normalizedTitle, String[] resourceKeys, String... fallbacks) {
+        for (String fallback : fallbacks) {
+            if (normalizedTitle.equalsIgnoreCase(fallback)) {
+                return true;
+            }
+        }
+        for (String key : resourceKeys) {
+            if (ResourceUtils.getStringIdentifier(key) != 0) {
+                String localized = normalizeMenuTitle(ResourceUtils.getString(key));
+                if (normalizedTitle.equalsIgnoreCase(localized)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
     public static boolean isFlyoutMenuFiltered(String menuTitle) {
+        final String normalizedTitle = normalizeMenuTitle(menuTitle);
+
+        if (Settings.HIDE_FEED_FLYOUT_PLAY_ON_DEVICE.get()
+                && matchesFlyoutOption(normalizedTitle, FLYOUT_PLAY_ON_DEVICE_RESOURCES,
+                "play on a different device", "play on tv", "watch on tv", "cast")) {
+            return true;
+        }
+        if (Settings.HIDE_FEED_FLYOUT_REPORT.get()
+                && matchesFlyoutOption(normalizedTitle, FLYOUT_REPORT_RESOURCES,
+                "report", "report video", "report playlist", "report user", "report comment")) {
+            return true;
+        }
+        if (Settings.HIDE_FEED_FLYOUT_DOWNLOAD.get()
+                && matchesFlyoutOption(normalizedTitle, FLYOUT_DOWNLOAD_RESOURCES,
+                "download", "download video")) {
+            return true;
+        }
+        if (Settings.HIDE_FEED_FLYOUT_SHARE.get()
+                && matchesFlyoutOption(normalizedTitle, FLYOUT_SHARE_RESOURCES,
+                "share", "share video", "share playlist")) {
+            return true;
+        }
+        if (Settings.HIDE_FEED_FLYOUT_NOT_INTERESTED.get()
+                && matchesFlyoutOption(normalizedTitle, FLYOUT_NOT_INTERESTED_RESOURCES,
+                "not interested")) {
+            return true;
+        }
+        if (Settings.HIDE_FEED_FLYOUT_DONT_RECOMMEND_CHANNEL.get()
+                && matchesFlyoutOption(normalizedTitle, FLYOUT_DONT_RECOMMEND_RESOURCES,
+                "don't recommend channel", "do not recommend channel")) {
+            return true;
+        }
+        if (Settings.HIDE_FEED_FLYOUT_SAVE_TO_WATCH_LATER.get()
+                && matchesFlyoutOption(normalizedTitle, new String[0],
+                "save to watch later", "remove from watch later", "add to watch later")) {
+            return true;
+        }
+        if (Settings.HIDE_FEED_FLYOUT_SAVE_TO_PLAYLIST.get()
+                && matchesFlyoutOption(normalizedTitle, new String[0],
+                "save to playlist", "add to playlist")) {
+            return true;
+        }
+
+        if (!Settings.HIDE_FEED_FLYOUT_MENU.get()) {
+            return false;
+        }
         for (String filter : flyoutMenuFilterStrings) {
-            if (menuTitle.equalsIgnoreCase(filter)) {
+            if (menuTitle.equalsIgnoreCase(filter) || normalizedTitle.equalsIgnoreCase(normalizeMenuTitle(filter))) {
                 return true;
             }
         }

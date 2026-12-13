@@ -238,4 +238,31 @@ public class YouTubeChatSourceTest {
                 new JSONObject("{\"videoDetails\":{\"isLiveContent\":false}}")));
         assertTrue(YouTubeChatSource.VideoType.UNKNOWN.isShown());
     }
+
+    @Test
+    public void deduplicatesRepeatedLiveAndBucketedReplayCommentsAndDropsNoise() {
+        java.util.Set<String> seenIds = new java.util.LinkedHashSet<>();
+        java.util.ArrayDeque<String> seenOrder = new java.util.ArrayDeque<>();
+        java.util.Map<String, Long> recentTextMs = new java.util.HashMap<>();
+        java.util.ArrayDeque<String> recentTextOrder = new java.util.ArrayDeque<>();
+
+        List<NiconicoComment> burst = java.util.Arrays.asList(
+                new NiconicoComment("1", "Amazing!", false, 0, -1),
+                new NiconicoComment("2", "amazing!  ", false, 0, -1),
+                new NiconicoComment("3", " / . , ", false, 0, -1),
+                new NiconicoComment("4", "same timed", false, 0, 12_100),
+                new NiconicoComment("5", "same timed", false, 0, 13_500),
+                new NiconicoComment("6", "same timed", false, 0, 35_000),
+                new NiconicoComment("7", "?", false, 0, -1)
+        );
+
+        List<NiconicoComment> filtered = YouTubeChatSource.filterAndDeduplicate(
+                burst, seenIds, seenOrder, recentTextMs, recentTextOrder, 100_000L);
+
+        assertEquals(4, filtered.size());
+        assertEquals("Amazing!", filtered.get(0).text());
+        assertEquals(12_100L, filtered.get(1).videoOffsetMs());
+        assertEquals(35_000L, filtered.get(2).videoOffsetMs());
+        assertEquals("?", filtered.get(3).text());
+    }
 }

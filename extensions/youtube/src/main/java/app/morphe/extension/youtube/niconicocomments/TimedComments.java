@@ -37,10 +37,10 @@ final class TimedComments {
      */
     private static final Pattern WHITESPACE = Pattern.compile("[\\s\\p{Z}]+");
     /**
-     * Separators between a time and its text, such as in "1:23 - chorus".
+     * Separators between a time and its text, such as in "1:23 - chorus" or "1:00 / 2:00 , 3:00 . wow".
      */
     private static final Pattern EDGE_SEPARATORS = Pattern.compile(
-            "^[\\s\\p{Z}\\-–—|/・:：~〜]+|[\\s\\p{Z}\\-–—|/・:：~〜]+$");
+            "^[\\s\\p{Z}\\-–—|/\\\\.,;・:：~〜•·→⇒\\*]+|[\\s\\p{Z}\\-–—|/\\\\,;・:：~〜•·→⇒\\*]+$");
     private static final String COMMENTS_SECTION_ID = "comment-item-section";
 
     @SuppressWarnings("ClassCanBeRecord")
@@ -157,7 +157,8 @@ final class TimedComments {
         withoutTimes.append(flat, previousEnd, flat.length());
         String wholeText = clean(WHITESPACE.matcher(withoutTimes).replaceAll(" "));
 
-        List<NiconicoComment> comments = new ArrayList<>(times.size());
+        List<String> rawSegments = new ArrayList<>(times.size());
+        boolean hasWholeOwnedSegment = false;
         for (int i = 0; i < times.size(); i++) {
             TimeMatch time = times.get(i);
             int end = i + 1 < times.size() ? times.get(i + 1).start : flat.length();
@@ -170,14 +171,71 @@ final class TimedComments {
                     segment = segment.isEmpty() ? prefix : clean(flat.substring(0, end));
                 }
             }
-            if (segment.isEmpty()) {
-                segment = wholeText;
+            if (isMeaninglessPunctuationOrNoise(segment)) {
+                segment = "";
             }
-            if (!segment.isEmpty() && segment.length() <= YouTubeChatSource.MAX_COMMENT_LENGTH) {
+            if (!segment.isEmpty() && segment.equalsIgnoreCase(wholeText)) {
+                hasWholeOwnedSegment = true;
+            }
+            rawSegments.add(segment);
+        }
+
+        List<NiconicoComment> comments = new ArrayList<>(times.size());
+        boolean usedEmptyFallback = false;
+        for (int i = 0; i < times.size(); i++) {
+            TimeMatch time = times.get(i);
+            String segment = rawSegments.get(i);
+            if (segment.isEmpty()) {
+                boolean hasLaterOwnSegment = false;
+                for (int j = i + 1; j < rawSegments.size(); j++) {
+                    if (!rawSegments.get(j).isEmpty()) {
+                        hasLaterOwnSegment = true;
+                        break;
+                    }
+                }
+                // Only fall back to the shared comment text once (or on a trailing paired timestamp),
+                // avoiding repeating "wow" across "0:10 . 0:20 , 0:30 / 0:40 wow".
+                boolean allowPairTrailingFallback = (i == 1 && times.size() == 2 && !usedEmptyFallback);
+                boolean allowSingleFallback = (!hasWholeOwnedSegment && !hasLaterOwnSegment && !usedEmptyFallback);
+                if (allowPairTrailingFallback || allowSingleFallback) {
+                    segment = wholeText;
+                    usedEmptyFallback = true;
+                }
+            }
+            if (!segment.isEmpty()
+                    && !isMeaninglessPunctuationOrNoise(segment)
+                    && segment.length() <= YouTubeChatSource.MAX_COMMENT_LENGTH) {
                 comments.add(new NiconicoComment(commentId + "#" + i, segment, false, Color.TRANSPARENT, time.timeMs));
             }
         }
         return comments;
+    }
+
+    /**
+     * Rejects isolated punctuation noise (".", ",", "/", ".,/", "---") while preserving
+     * genuine short reactions such as "?", "!", "w", "草", numbers, and emojis.
+     */
+    static boolean isMeaninglessPunctuationOrNoise(@Nullable String text) {
+        if (text == null) {
+            return true;
+        }
+        String trimmed = text.trim();
+        if (trimmed.isEmpty()) {
+            return true;
+        }
+        for (int i = 0; i < trimmed.length(); ) {
+            int cp = trimmed.codePointAt(i);
+            i += Character.charCount(cp);
+            if (Character.isLetterOrDigit(cp) || cp == '?' || cp == '!' || cp == '？' || cp == '！') {
+                return false;
+            }
+            int type = Character.getType(cp);
+            if (type == Character.OTHER_SYMBOL || type == Character.MODIFIER_SYMBOL
+                    || type == Character.CURRENCY_SYMBOL || cp > 0x2000) {
+                return false;
+            }
+        }
+        return true;
     }
 
     /**
@@ -197,7 +255,11 @@ final class TimedComments {
     }
 
     private static String clean(String text) {
-        return EDGE_SEPARATORS.matcher(text).replaceAll("");
+        String cleaned = EDGE_SEPARATORS.matcher(text).replaceAll("");
+        if (cleaned.endsWith(".") && !cleaned.endsWith("..") && cleaned.length() <= 3 && isMeaninglessPunctuationOrNoise(cleaned)) {
+            return "";
+        }
+        return cleaned;
     }
 
     @Nullable

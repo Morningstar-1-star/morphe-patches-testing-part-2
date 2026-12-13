@@ -127,12 +127,19 @@ public class StreamingDataRequest {
      */
     public static void prepareClients() {
         ClientType[] clientOrder = clientOrderToUse;
-        // The engine starts on its own thread, and the requests below do not delay it.
+        ClientType primary = null;
         for (ClientType client : clientOrder) {
-            if (client.requireJS && !skipClient(client)) {
-                JavaScriptManager.warmUpInBackground();
+            if (!skipClient(client)) {
+                primary = client;
                 break;
             }
+        }
+        if (primary == null) {
+            return;
+        }
+        // Only warm JS at cold startup if the primary client needs JS; fallbacks warm on demand in fetch().
+        if (primary.requireJS) {
+            JavaScriptManager.warmUpInBackground();
         }
 
         // Without a network, the fetch of a video gets the token and the visitor ids.
@@ -140,35 +147,27 @@ public class StreamingDataRequest {
             return;
         }
 
-        if (clientOrder.length > 0 && clientOrder[0].isWebClient()) {
+        if (primary.isWebClient()) {
             // The website takes several seconds to make the PoToken of its first video.
-            WebsiteSession.warmUp(clientOrder[0]);
+            WebsiteSession.warmUp(primary);
         }
 
         String appAuthorization = lastAppHeaders.get(AUTHORIZATION_HEADER);
-        for (ClientType client : clientOrder) {
-            if (skipClient(client)) {
-                continue;
+        String authorization = null;
+        if (primary.canLogin) {
+            if (Utils.isNotEmpty(appAuthorization)) {
+                authorization = appAuthorization;
+            } else if (primary.requireLogin) {
+                return;
             }
-            // The visitor id is fetched with the Authorization header that the player request is sent with.
-            String authorization = null;
-            if (client.canLogin) {
-                if (Utils.isNotEmpty(appAuthorization)) {
-                    authorization = appAuthorization;
-                } else if (client.requireLogin) {
-                    continue;
-                }
-            } else if (client.supportsOAuth2 && client.requireLogin) {
-                // Without an access token, the client is skipped.
-                // A connection error is not shown here, because the network may not be ready yet
-                // when the app starts, and the fetch of a video gets the token again.
-                authorization = OAuth2Requester.getAndUpdateAccessTokenIfNeeded(false);
-                if (!Utils.isNotEmpty(authorization)) {
-                    continue;
-                }
+        } else if (primary.supportsOAuth2 && primary.requireLogin) {
+            authorization = OAuth2Requester.getAndUpdateAccessTokenIfNeeded(false);
+            if (!Utils.isNotEmpty(authorization)) {
+                return;
             }
-            VisitorIdRequester.getVisitorId(client, authorization);
         }
+        // Warm only the primary active client at cold start; fallback visitor IDs are fetched on demand in send().
+        VisitorIdRequester.getVisitorId(primary, authorization);
     }
 
     private static final String AUTHORIZATION_HEADER = "Authorization"; // Available only to logged-in users.

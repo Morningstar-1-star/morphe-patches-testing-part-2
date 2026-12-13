@@ -11,7 +11,7 @@ import app.morphe.extension.shared.StringRef;
 
 final class UiText {
     static String get(String key) {
-        return key.startsWith("morphe_series_tracker_") ? StringRef.str(key) : key;
+        return key.startsWith("morphe_") ? StringRef.str(key) : key;
     }
 
     static String format(String key, Object... values) {

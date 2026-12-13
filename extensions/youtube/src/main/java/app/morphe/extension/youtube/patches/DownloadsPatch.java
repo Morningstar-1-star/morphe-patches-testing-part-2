@@ -14,6 +14,7 @@ import app.morphe.extension.shared.Logger;
 import app.morphe.extension.shared.Utils;
 import app.morphe.extension.shared.patches.DownloadMode;
 import app.morphe.extension.shared.settings.preference.ExternalDownloaderPreference;
+import app.morphe.extension.youtube.downloads.DownloadPickerSheet;
 import app.morphe.extension.youtube.settings.Settings;
 import app.morphe.extension.youtube.videoplayer.ExternalDownloadButton;
 
@@ -52,6 +53,11 @@ public final class DownloadsPatch {
      * Appears to always be called from the main thread.
      */
     public static boolean inAppDownloadButtonOnClick(String videoId) {
+        if (Settings.DOWNLOAD_MODE.get() == DownloadMode.IN_APP
+                && Settings.IN_APP_DOWNLOAD_MANAGER.get()) {
+            DownloadPickerSheet.showForVideo(Utils.getActivity(), videoId);
+            return true;
+        }
         return downloadVideo(videoId);
     }
 
@@ -68,7 +74,11 @@ public final class DownloadsPatch {
      */
     public static void downloadVideoWithoutAppButton(String videoId) {
         if (Settings.DOWNLOAD_MODE.get() == DownloadMode.IN_APP) {
-            InAppDownloadsPatch.saveVideo(videoId);
+            if (Settings.IN_APP_DOWNLOAD_MANAGER.get()) {
+                DownloadPickerSheet.showForVideo(Utils.getActivity(), videoId);
+            } else {
+                InAppDownloadsPatch.saveVideo(videoId);
+            }
         } else {
             downloadVideo(videoId);
         }

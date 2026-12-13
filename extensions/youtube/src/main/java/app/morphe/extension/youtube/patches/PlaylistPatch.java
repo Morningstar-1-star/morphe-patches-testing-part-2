@@ -35,6 +35,7 @@ import app.morphe.extension.shared.ResourceUtils;
 import app.morphe.extension.youtube.innertube.PlaylistEdit.PlaylistEditAction;
 import app.morphe.extension.youtube.innertube.PlaylistEdit.PlaylistEditActionType;
 import app.morphe.extension.shared.innertube.queue.PlaylistQueueRenderer.QueueSaveEditResponse;
+import app.morphe.extension.youtube.patches.utils.FeedVideoCardsPatch;
 import app.morphe.extension.youtube.settings.Settings;
 import app.morphe.extension.youtube.shared.PlayerType;
 
@@ -81,6 +82,11 @@ public final class PlaylistPatch {
     private static String defaultDragHandleDescription;
 
     private static volatile boolean playlistShown;
+    @Nullable
+    private static volatile String activePlaylistId;
+
+    @Nullable
+    private static SwipeDeleteSession swipeDeleteSession;
 
     /**
      * Long press of the row that is touched now. Used only on the main thread.
@@ -121,6 +127,11 @@ public final class PlaylistPatch {
     public static void setBrowseId(@Nullable String browseId) {
         playlistShown = browseId != null && browseId.startsWith(PLAYLIST_BROWSE_ID_PREFIX)
                 && browseId.length() > PLAYLIST_BROWSE_ID_PREFIX.length();
+        String newPlaylistId = playlistShown ? browseId.substring(PLAYLIST_BROWSE_ID_PREFIX.length()) : null;
+        if (!java.util.Objects.equals(activePlaylistId, newPlaylistId)) {
+            PlaylistMultiSelectController.clearIfPlaylistExited();
+        }
+        activePlaylistId = newPlaylistId;
     }
 
     /**
@@ -128,10 +139,36 @@ public final class PlaylistPatch {
      */
     public static void clearBrowseId() {
         playlistShown = false;
+        activePlaylistId = null;
+        PlaylistMultiSelectController.clearIfPlaylistExited();
     }
 
-    private static boolean isPlaylistShown() {
+    public static boolean isPlaylistShown() {
         return playlistShown && !PlayerType.getCurrent().isMaximizedOrFullscreen();
+    }
+
+    @Nullable
+    public static String getActivePlaylistId() {
+        return activePlaylistId;
+    }
+
+    public static void collapseSwipedRow(View row) {
+        try {
+            if (row == null) return;
+            final int startW = Math.max(row.getWidth(), 400);
+            row.animate()
+                    .translationX(-startW)
+                    .alpha(0f)
+                    .setDuration(140L)
+                    .withEndAction(() -> {
+                        row.setVisibility(View.GONE);
+                        row.setTranslationX(0f);
+                        row.setAlpha(1f);
+                    })
+                    .start();
+        } catch (Exception ex) {
+            Logger.printException(() -> "collapseSwipedRow failure", ex);
+        }
     }
 
     private static boolean isWideDragHandlesActive() {
@@ -275,9 +312,86 @@ public final class PlaylistPatch {
      * @return If the touch was handled and must not be given to the children.
      */
     public static boolean onComponentHostTouch(ComponentHost host, MotionEvent event) {
-        if (dispatchingCancel || !Settings.PLAYLIST_LONG_PRESS_DRAG.get()) return false;
+        if (dispatchingCancel) return false;
+        final boolean multiSelectEnabled = Settings.PLAYLIST_LONG_PRESS_SELECT.get();
+        final boolean fastSwipeEnabled = Settings.PLAYLIST_FAST_SWIPE_DELETE.get();
+        final boolean longDragEnabled = Settings.PLAYLIST_LONG_PRESS_DRAG.get();
+        if (!multiSelectEnabled && !fastSwipeEnabled && !longDragEnabled) return false;
         try {
             final int action = event.getActionMasked();
+
+            // 1. Multi-select active mode: taps on playlist rows tick/untick checkboxes cleanly.
+            if (PlaylistMultiSelectController.isActive() && isPlaylistShown()) {
+                String vid = FeedVideoCardsPatch.getCardVideoId(host);
+                if (vid != null) {
+                    if (action == MotionEvent.ACTION_DOWN) {
+                        swipeDeleteSession = new SwipeDeleteSession(host, event.getRawX(), event.getRawY());
+                        return true;
+                    }
+                    if (action == MotionEvent.ACTION_MOVE) {
+                        return true;
+                    }
+                    if (action == MotionEvent.ACTION_UP && swipeDeleteSession != null
+                            && swipeDeleteSession.hostRef.get() == host) {
+                        float dx = Math.abs(event.getRawX() - swipeDeleteSession.downX);
+                        float dy = Math.abs(event.getRawY() - swipeDeleteSession.downY);
+                        swipeDeleteSession = null;
+                        if (dx < dipToPixels(host, 14) && dy < dipToPixels(host, 14)) {
+                            PlaylistMultiSelectController.onRowTapped(host, vid);
+                        }
+                        return true;
+                    }
+                    swipeDeleteSession = null;
+                    return false;
+                }
+            }
+
+            // 2. Fast instant left-swipe-to-delete on playlist rows (no bounce-back or slow waiting).
+            if (fastSwipeEnabled && isPlaylistShown() && !PlaylistMultiSelectController.isActive()) {
+                if (action == MotionEvent.ACTION_DOWN && rowLongPress == null) {
+                    String vid = FeedVideoCardsPatch.getCardVideoId(host);
+                    if (vid != null && !isInEdgeControlBand(host, event)) {
+                        swipeDeleteSession = new SwipeDeleteSession(host, event.getRawX(), event.getRawY());
+                    }
+                } else if (action == MotionEvent.ACTION_MOVE && swipeDeleteSession != null
+                        && swipeDeleteSession.hostRef.get() == host && (rowLongPress == null || !rowLongPress.dragging)) {
+                    SwipeDeleteSession s = swipeDeleteSession;
+                    float dx = event.getRawX() - s.downX;
+                    float dy = event.getRawY() - s.downY;
+                    int slop = dipToPixels(host, 18);
+                    if (!s.swiping && dx < -slop && Math.abs(dx) > Math.abs(dy) * 1.45f) {
+                        s.swiping = true;
+                        RowLongPress.cancelChildrenTouch(host, event);
+                    }
+                    if (s.swiping) {
+                        float clamped = Math.min(0f, dx);
+                        host.setTranslationX(clamped);
+                        host.setAlpha(Math.max(0.25f, 1f + clamped / Math.max(host.getWidth(), 400)));
+                        return true;
+                    }
+                } else if ((action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL)
+                        && swipeDeleteSession != null && swipeDeleteSession.hostRef.get() == host) {
+                    SwipeDeleteSession s = swipeDeleteSession;
+                    swipeDeleteSession = null;
+                    if (s.swiping) {
+                        float dx = event.getRawX() - s.downX;
+                        long elapsed = android.os.SystemClock.elapsedRealtime() - s.downTimeMs;
+                        boolean commit = action == MotionEvent.ACTION_UP
+                                && (dx < -dipToPixels(host, 64)
+                                || (dx < -dipToPixels(host, 34) && elapsed < 260L));
+                        String vid = FeedVideoCardsPatch.getCardVideoId(host);
+                        if (commit && vid != null) {
+                            host.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
+                            collapseSwipedRow(host);
+                            PlaylistOptimisticRemover.recordSwipeRemoved(activePlaylistId, vid);
+                        } else {
+                            host.animate().translationX(0f).alpha(1f).setDuration(140L).start();
+                        }
+                        return true;
+                    }
+                }
+            }
+
             if (action == MotionEvent.ACTION_DOWN) {
                 onRowTouchDown(host, event);
             }
@@ -296,8 +410,33 @@ public final class PlaylistPatch {
             return false;
         } catch (Exception ex) {
             rowLongPress = null;
+            swipeDeleteSession = null;
             Logger.printException(() -> "onComponentHostTouch failure", ex);
             return false;
+        }
+    }
+
+    private static boolean isInEdgeControlBand(ComponentHost host, MotionEvent event) {
+        final int hostWidth = host.getWidth();
+        final float x = host.getLayoutDirection() == View.LAYOUT_DIRECTION_RTL
+                ? hostWidth - event.getX()
+                : event.getX();
+        return x < dipToPixels(host, DRAG_HANDLE_WIDTH_DIP)
+                || x > hostWidth - dipToPixels(host, MENU_BUTTON_WIDTH_DIP);
+    }
+
+    private static final class SwipeDeleteSession {
+        final WeakReference<ComponentHost> hostRef;
+        final float downX;
+        final float downY;
+        final long downTimeMs;
+        boolean swiping;
+
+        SwipeDeleteSession(ComponentHost host, float downX, float downY) {
+            this.hostRef = new WeakReference<>(host);
+            this.downX = downX;
+            this.downY = downY;
+            this.downTimeMs = android.os.SystemClock.elapsedRealtime();
         }
     }
 
@@ -308,24 +447,21 @@ public final class PlaylistPatch {
         }
         if (!isPlaylistShown()) return;
 
-        View handle = findDragHandle(host);
-        if (handle == null) return;
-
         // The drag handle and the menu button keep their own touches.
-        final int hostWidth = host.getWidth();
-        final float x = host.getLayoutDirection() == View.LAYOUT_DIRECTION_RTL
-                ? hostWidth - event.getX()
-                : event.getX();
-        if (x < dipToPixels(host, DRAG_HANDLE_WIDTH_DIP)
-                || x > hostWidth - dipToPixels(host, MENU_BUTTON_WIDTH_DIP)) {
+        if (isInEdgeControlBand(host, event)) {
             return;
         }
+
+        View handle = findDragHandle(host);
+        boolean canSelect = Settings.PLAYLIST_LONG_PRESS_SELECT.get()
+                && FeedVideoCardsPatch.getCardVideoId(host) != null;
+        if (handle == null && !canSelect) return;
 
         rowLongPress = new RowLongPress(host, handle);
     }
 
     /**
-     * Long press of a row, which then gives the touch to the drag handle of the row.
+     * Long press of a row, either entering Multi-Select checkbox mode or dragging via handle.
      * Does not keep the views of the row, which can be recycled during the touch.
      */
     private static final class RowLongPress extends GestureDetector.SimpleOnGestureListener {
@@ -336,7 +472,7 @@ public final class PlaylistPatch {
         private final int[] currentLocation = new int[2];
         private boolean dragging;
 
-        RowLongPress(ComponentHost host, View handle) {
+        RowLongPress(ComponentHost host, @Nullable View handle) {
             hostRef = new WeakReference<>(host);
             handleRef = new WeakReference<>(handle);
             host.getLocationOnScreen(downLocation);
@@ -348,14 +484,28 @@ public final class PlaylistPatch {
             try {
                 ComponentHost host = hostRef.get();
                 View handle = handleRef.get();
-                if (rowLongPress != this || host == null || handle == null
-                        || !host.isAttachedToWindow() || !isPlaylistShown()
-                        || findDragHandle(host) != handle) {
+                if (rowLongPress != this || host == null
+                        || !host.isAttachedToWindow() || !isPlaylistShown()) {
                     return;
                 }
                 // The list can still move without new touch events, such as after a fling.
                 host.getLocationOnScreen(currentLocation);
                 if (currentLocation[0] != downLocation[0] || currentLocation[1] != downLocation[1]) {
+                    return;
+                }
+
+                if (Settings.PLAYLIST_LONG_PRESS_SELECT.get()) {
+                    String vid = FeedVideoCardsPatch.getCardVideoId(host);
+                    if (vid != null) {
+                        cancelChildrenTouch(host, event);
+                        host.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
+                        rowLongPress = null;
+                        PlaylistMultiSelectController.onRowLongPressed(host, activePlaylistId, vid);
+                        return;
+                    }
+                }
+
+                if (!Settings.PLAYLIST_LONG_PRESS_DRAG.get() || handle == null || findDragHandle(host) != handle) {
                     return;
                 }
 

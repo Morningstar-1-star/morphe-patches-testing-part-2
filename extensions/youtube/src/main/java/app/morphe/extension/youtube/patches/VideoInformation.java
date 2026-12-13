@@ -478,6 +478,10 @@ public final class VideoInformation extends BaseVideoInformation {
             Logger.printDebug(() -> "New video ID: " + newlyLoadedVideoId);
             playerVideo.videoId = newlyLoadedVideoId;
             LocalQueuePatch.onVideoChanged();
+            if (!videoIdIsShort) {
+                app.morphe.extension.youtube.patches.commenttags.CommentTagsSyncService
+                        .triggerForVideoIfEnabled(newlyLoadedVideoId, false);
+            }
             onVideoIdChange.invoke(newlyLoadedVideoId);
         }
     }

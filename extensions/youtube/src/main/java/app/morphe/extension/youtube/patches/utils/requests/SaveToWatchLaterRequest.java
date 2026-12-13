@@ -27,12 +27,15 @@ import app.morphe.extension.youtube.patches.SaveToWatchLaterPatch;
 
 public class SaveToWatchLaterRequest {
     private final Future<Boolean> future;
+    @Nullable
+    private volatile String lastError;
 
     private SaveToWatchLaterRequest(
             String videoId,
+            String targetPlaylistId,
             Map<String, String> requestHeader
     ) {
-        this.future = Utils.submitOnBackgroundThread(() -> fetch(videoId, requestHeader));
+        this.future = Utils.submitOnBackgroundThread(() -> fetch(videoId, targetPlaylistId, requestHeader));
     }
 
     @SuppressWarnings("BooleanMethodIsAlwaysInverted")
@@ -45,27 +48,41 @@ public class SaveToWatchLaterRequest {
         return PlaylistRoutes.getResult(future, "getResult");
     }
 
+    @Nullable
+    public String getLastError() {
+        return lastError;
+    }
+
     public static SaveToWatchLaterRequest fetchRequest(
             @NonNull String videoId,
             @NonNull Map<String, String> requestHeader
     ) {
-        return new SaveToWatchLaterRequest(videoId, requestHeader);
+        return new SaveToWatchLaterRequest(videoId, SaveToWatchLaterPatch.getWatchLaterPlaylistId(), requestHeader);
+    }
+
+    public static SaveToWatchLaterRequest fetchForPlaylist(
+            @NonNull String videoId,
+            @NonNull String targetPlaylistId,
+            @NonNull Map<String, String> requestHeader
+    ) {
+        return new SaveToWatchLaterRequest(videoId, targetPlaylistId, requestHeader);
     }
 
     @Nullable
-    private static JSONObject sendRequest(
+    private JSONObject sendRequest(
             String videoId,
+            String targetPlaylistId,
             Map<String, String> requestHeader
     ) {
         Objects.requireNonNull(videoId);
         Utils.verifyOffMainThread();
 
         final long startTime = System.currentTimeMillis();
-        Logger.printDebug(() -> "Fetching save to playlist request, videoId: " + videoId);
+        Logger.printDebug(() -> "Fetching save to playlist request, videoId: " + videoId + ", playlistId: " + targetPlaylistId);
 
         try {
             byte[] requestBody = PlaylistRoutes.editPlaylistBody(
-                    videoId, SaveToWatchLaterPatch.getWatchLaterPlaylistId(), null);
+                    videoId, targetPlaylistId, null);
             HttpURLConnection connection = PlaylistRoutes.getConnection(PlaylistRoutes.EDIT_PLAYLIST, requestHeader);
             connection.setFixedLengthStreamingMode(requestBody.length);
             connection.getOutputStream().write(requestBody);
@@ -73,6 +90,7 @@ public class SaveToWatchLaterRequest {
             if (responseCode == Requester.HTTP_STATUS_CODE_SUCCESS) {
                 return Requester.parseJSONObject(connection);
             }
+            lastError = "Save to Watch later failed (HTTP " + responseCode + ")";
             PlaylistRoutes.handleConnectionError("Save to Watch later failed with code: " + responseCode, null);
         } catch (SocketTimeoutException ex) {
             PlaylistRoutes.handleConnectionError("Connection timeout", ex);
@@ -87,23 +105,31 @@ public class SaveToWatchLaterRequest {
     }
 
     @Nullable
-    private static Boolean parseResponse(JSONObject json) {
+    private Boolean parseResponse(JSONObject json) {
         try {
-            if ("STATUS_SUCCEEDED".equals(json.getString("status"))) {
+            if ("STATUS_SUCCEEDED".equals(json.optString("status"))) {
                 return json.has("playlistEditResults");
             }
-        } catch (JSONException e) {
+            JSONObject errorObj = json.optJSONObject("error");
+            if (errorObj != null) {
+                String msg = errorObj.optString("message");
+                if (!msg.isEmpty()) {
+                    lastError = msg;
+                }
+            }
+        } catch (Exception e) {
             Logger.printException(() -> "parseResponse failed: " + json, e);
         }
         return null;
     }
 
     @Nullable
-    private static Boolean fetch(
+    private Boolean fetch(
             String videoId,
+            String targetPlaylistId,
             Map<String, String> requestHeader
     ) {
-        JSONObject json = sendRequest(videoId, requestHeader);
+        JSONObject json = sendRequest(videoId, targetPlaylistId, requestHeader);
         if (json != null) {
             return parseResponse(json);
         }

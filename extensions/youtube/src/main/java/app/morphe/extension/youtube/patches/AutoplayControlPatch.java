@@ -9,6 +9,7 @@ package app.morphe.extension.youtube.patches;
 
 import app.morphe.extension.shared.Logger;
 import app.morphe.extension.shared.Utils;
+import app.morphe.extension.youtube.patches.queue.NativePlaylistQueuePatch;
 import app.morphe.extension.youtube.settings.Settings;
 import app.morphe.extension.youtube.videoplayer.AutoplayButton;
 
@@ -31,6 +32,14 @@ public final class AutoplayControlPatch {
      */
     static boolean shouldSkip(String intent) {
         String listId = VideoInformation.getPlaylistId();
+        if ("AUTONAV".equals(intent) && Settings.AUTOPLAY_AFTER_QUEUE.get()) {
+            if (LocalQueuePatch.wasRecentlyEmptied()
+                    || NativePlaylistQueuePatch.wasRecentlyFinished()
+                    || (listId != null && !listId.isEmpty() && !AutoplayRule.isMix(listId))) {
+                Logger.printDebug(() -> "Allowing recommended AUTONAV after queue/playlist completion");
+                return false;
+            }
+        }
         final boolean skip = rule.shouldSkip(intent, listId, Settings.AUTOPLAY_MODE.get(), mixStopAfter());
         Logger.printDebug(() -> "Autoplay control: " + intent + " list " + listId + " count "
                 + rule.mixCount() + (skip ? " -> skip" : " -> go on"));
