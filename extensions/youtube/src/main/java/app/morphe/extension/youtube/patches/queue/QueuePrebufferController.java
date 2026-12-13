@@ -17,7 +17,6 @@ import java.util.concurrent.Future;
 
 import app.morphe.extension.shared.Logger;
 import app.morphe.extension.shared.Utils;
-import app.morphe.extension.shared.settings.SharedYouTubeSettings;
 import app.morphe.extension.shared.sponsorblock.objects.CategoryBehaviour;
 import app.morphe.extension.shared.sponsorblock.objects.SponsorSegment;
 import app.morphe.extension.shared.sponsorblock.requests.SBRequester;
@@ -54,7 +53,7 @@ public final class QueuePrebufferController {
 
     public static void onPlaybackProgress(String currentVideoId, long positionMs, long durationMs) {
         if (!Settings.QUEUE_PREBUFFER_SPONSORBLOCK.get()
-                || !SharedYouTubeSettings.SB_ENABLED.get()
+                || !Settings.SB_ENABLED.get()
                 || ShortsPlayerState.isOpen()
                 || currentVideoId == null
                 || currentVideoId.isEmpty()) {

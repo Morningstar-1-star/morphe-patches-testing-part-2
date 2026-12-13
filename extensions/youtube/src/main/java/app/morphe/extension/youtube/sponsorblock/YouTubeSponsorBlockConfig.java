@@ -22,7 +22,6 @@ import app.morphe.extension.shared.settings.FloatSetting;
 import app.morphe.extension.shared.settings.IntegerSetting;
 import app.morphe.extension.shared.settings.LongSetting;
 import app.morphe.extension.shared.settings.Setting;
-import app.morphe.extension.shared.settings.SharedYouTubeSettings;
 import app.morphe.extension.shared.settings.StringSetting;
 import app.morphe.extension.shared.sponsorblock.SegmentPlaybackController;
 import app.morphe.extension.shared.sponsorblock.SponsorBlockApi;
@@ -136,7 +135,7 @@ public final class YouTubeSponsorBlockConfig implements Configuration {
         if (videoId != null && !videoId.isEmpty()) {
             final long preSkipMs = QueuePrebufferController.getPrebufferedStartMs(videoId);
             if (preSkipMs > 2_000L
-                    && SharedYouTubeSettings.SB_ENABLED.get()
+                    && Settings.SB_ENABLED.get()
                     && Settings.QUEUE_PREBUFFER_SPONSORBLOCK.get()) {
                 Utils.runOnMainThreadDelayed(() -> {
                     if (videoId.equals(VideoInformation.getVideoId())
