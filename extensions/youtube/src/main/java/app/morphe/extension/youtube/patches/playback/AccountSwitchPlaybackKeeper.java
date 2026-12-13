@@ -8,17 +8,22 @@ package app.morphe.extension.youtube.patches.playback;
 
 import android.app.Activity;
 import android.net.Uri;
+import android.os.Looper;
 import android.os.SystemClock;
 
 import androidx.annotation.Nullable;
 
 import java.util.HashMap;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.LongSupplier;
+import java.util.function.Supplier;
 
 import app.morphe.extension.shared.Logger;
 import app.morphe.extension.shared.Utils;
 import app.morphe.extension.shared.innertube.queue.PlaylistQueueRenderer.NavigationEndpoint;
 import app.morphe.extension.shared.innertube.queue.PlaylistQueueRenderer.WatchEndpoint;
+import app.morphe.extension.shared.patches.BaseVideoInformation;
 import app.morphe.extension.youtube.patches.CommandRouterPatch;
 import app.morphe.extension.youtube.patches.VideoInformation;
 import app.morphe.extension.youtube.settings.Settings;
@@ -56,6 +61,51 @@ public final class AccountSwitchPlaybackKeeper {
         }
     }
 
+    @FunctionalInterface
+    interface DelayScheduler {
+        void postDelayed(Runnable action, long delayMs);
+    }
+
+    @FunctionalInterface
+    interface PlaybackReader {
+        void observeCurrent(String account);
+    }
+
+    private static final long HOOK_ACTIVE_DEBOUNCE_MS = 350L;
+    private static final long HOOK_COLD_COOLDOWN_MS = 2_000L;
+    private static final DelayScheduler DEFAULT_SCHEDULER = (action, delayMs) -> {
+        if (Looper.getMainLooper() != null) {
+            Utils.runOnMainThreadDelayed(action, delayMs);
+        }
+    };
+    private static final PlaybackReader DEFAULT_PLAYBACK_READER = account -> {
+        if (ShortsPlayerState.isOpen()) {
+            observePlaybackState(account, PlayerType.getCurrent(), true, null, null, 0L, false);
+            return;
+        }
+        PlayerType type = PlayerType.getCurrent();
+        if (type == null || type.isNoneOrHidden() || type == PlayerType.INLINE_MINIMAL) {
+            observePlaybackState(account, type, false, null, null, 0L, false);
+            return;
+        }
+        observePlaybackState(
+                account,
+                type,
+                false,
+                VideoInformation.getVideoId(),
+                VideoInformation.getPlaylistId(),
+                VideoInformation.getVideoTime(),
+                VideoState.getCurrent() == VideoState.PLAYING
+        );
+    };
+
+    private static final AtomicBoolean hookCheckScheduled = new AtomicBoolean(false);
+    private static volatile DelayScheduler delayScheduler = DEFAULT_SCHEDULER;
+    private static volatile LongSupplier clock = SystemClock::elapsedRealtime;
+    private static volatile PlaybackReader playbackReader = DEFAULT_PLAYBACK_READER;
+    private static volatile long nextActiveHookCheckMs = Long.MIN_VALUE;
+    private static volatile long nextColdHookCheckMs = Long.MIN_VALUE;
+
     @Nullable
     private static volatile SnapshotState lastActivePlayback;
     @Nullable
@@ -70,8 +120,93 @@ public final class AccountSwitchPlaybackKeeper {
     private AccountSwitchPlaybackKeeper() {
     }
 
+    private static volatile Boolean enabledOverrideForTest;
+
+    static void setTestHooks(@Nullable DelayScheduler scheduler, @Nullable LongSupplier testClock) {
+        delayScheduler = scheduler != null ? scheduler : DEFAULT_SCHEDULER;
+        clock = testClock != null ? testClock : SystemClock::elapsedRealtime;
+    }
+
+    static void setEnabledForTest(@Nullable Boolean enabled) {
+        enabledOverrideForTest = enabled;
+    }
+
+    static synchronized void resetForTest() {
+        hookCheckScheduled.set(false);
+        nextActiveHookCheckMs = Long.MIN_VALUE;
+        nextColdHookCheckMs = Long.MIN_VALUE;
+        lastActivePlayback = null;
+        pendingSwitchHandoff = null;
+        graceDismissedPlayback = null;
+        lastObservedAccount = null;
+        explicitlyDismissedUntilMs = 0L;
+        softDismissedElapsedMs = 0L;
+    }
+
+    private static boolean scheduleDelayed(Runnable action, long delayMs) {
+        DelayScheduler scheduler = delayScheduler;
+        if (scheduler == DEFAULT_SCHEDULER && Looper.getMainLooper() == null) {
+            return false;
+        }
+        scheduler.postDelayed(action, delayMs);
+        return true;
+    }
+
+    /**
+     * Called from the native current-account getter hook ({@code attachAccount}).
+     * Must NEVER call back into {@code accountSupplier} synchronously because the getter hook
+     * sits at instruction 0 of the underlying native getter.
+     */
+    public static void onAccountProviderAttached(boolean providerChanged, Supplier<String> accountSupplier) {
+        if (!isEnabled() || accountSupplier == null) {
+            return;
+        }
+        long now = clock.getAsLong();
+        SnapshotState active = lastActivePlayback;
+        boolean hasRecentPlayback = active != null
+                && (now - active.updatedElapsedMs) <= HANDOFF_TTL_MS
+                && now >= explicitlyDismissedUntilMs;
+        boolean needColdIdentity = lastObservedAccount == null;
+
+        if (!hasRecentPlayback && !needColdIdentity && !providerChanged) {
+            return;
+        }
+        if (hasRecentPlayback && !providerChanged && now < nextActiveHookCheckMs) {
+            return;
+        }
+        if (!hasRecentPlayback && now < nextColdHookCheckMs) {
+            return;
+        }
+        if (!hookCheckScheduled.compareAndSet(false, true)) {
+            return;
+        }
+
+        long delayMs;
+        if (hasRecentPlayback) {
+            nextActiveHookCheckMs = now + HOOK_ACTIVE_DEBOUNCE_MS;
+            delayMs = 90L;
+        } else {
+            nextColdHookCheckMs = now + HOOK_COLD_COOLDOWN_MS;
+            delayMs = 150L;
+        }
+
+        boolean posted = scheduleDelayed(() -> {
+            try {
+                observePlayback(accountSupplier.get());
+            } catch (Exception ex) {
+                Logger.printException(() -> "Deferred account check failed", ex);
+            } finally {
+                hookCheckScheduled.set(false);
+            }
+        }, delayMs);
+        if (!posted) {
+            hookCheckScheduled.set(false);
+        }
+    }
+
     public static boolean isEnabled() {
-        return Settings.KEEP_PLAYING_ON_ACCOUNT_SWITCH.get();
+        Boolean override = enabledOverrideForTest;
+        return override != null ? override : Settings.KEEP_PLAYING_ON_ACCOUNT_SWITCH.get();
     }
 
     /**
@@ -79,7 +214,7 @@ public final class AccountSwitchPlaybackKeeper {
      * Holds a brief grace copy in case YouTube fires dismissal right as an account switch occurs.
      */
     public static synchronized void onUserDismissedPlayer() {
-        long now = SystemClock.elapsedRealtime();
+        long now = clock.getAsLong();
         explicitlyDismissedUntilMs = now + 5_000L;
         if (lastActivePlayback != null && (now - lastActivePlayback.updatedElapsedMs) <= 4_000L) {
             graceDismissedPlayback = lastActivePlayback;
@@ -106,10 +241,10 @@ public final class AccountSwitchPlaybackKeeper {
             long positionMs,
             boolean isLive
     ) {
-        if (!isEnabled() || !VideoInformation.isVideoId(videoId)) {
+        if (!isEnabled() || !BaseVideoInformation.isVideoId(videoId)) {
             return;
         }
-        long now = SystemClock.elapsedRealtime();
+        long now = clock.getAsLong();
         pendingSwitchHandoff = new SnapshotState(
                 oldAccount != null ? oldAccount : "",
                 videoId,
@@ -119,7 +254,7 @@ public final class AccountSwitchPlaybackKeeper {
                 true,
                 now
         );
-        Utils.runOnMainThreadDelayed(() -> attemptContinueAfterSwitch(0), 250L);
+        scheduleDelayed(() -> attemptContinueAfterSwitch(0), 250L);
     }
 
     public static boolean isSwitchHandoffActive() {
@@ -139,7 +274,22 @@ public final class AccountSwitchPlaybackKeeper {
         if (!isEnabled() || currentAccount == null || currentAccount.isEmpty()) {
             return;
         }
-        long now = SystemClock.elapsedRealtime();
+        playbackReader.observeCurrent(currentAccount);
+    }
+
+    static synchronized void observePlaybackState(
+            @Nullable String currentAccount,
+            @Nullable PlayerType type,
+            boolean shortsOpen,
+            @Nullable String videoId,
+            @Nullable String playlistId,
+            long positionMs,
+            boolean playing
+    ) {
+        if (!isEnabled() || currentAccount == null || currentAccount.isEmpty()) {
+            return;
+        }
+        long now = clock.getAsLong();
 
         String prevAccount = lastObservedAccount;
         if (prevAccount != null && !prevAccount.equals(currentAccount)) {
@@ -150,20 +300,16 @@ public final class AccountSwitchPlaybackKeeper {
         if (now < explicitlyDismissedUntilMs) {
             return;
         }
-        if (ShortsPlayerState.isOpen()) {
+        if (shortsOpen) {
             return;
         }
-        PlayerType type = PlayerType.getCurrent();
         if (type == null || type.isNoneOrHidden() || type == PlayerType.INLINE_MINIMAL) {
             return;
         }
-        String videoId = VideoInformation.getVideoId();
-        if (!VideoInformation.isVideoId(videoId)) {
+        if (!BaseVideoInformation.isVideoId(videoId)) {
             return;
         }
-        long pos = Math.max(0L, VideoInformation.getVideoTime());
-        boolean playing = VideoState.getCurrent() == VideoState.PLAYING;
-        String playlistId = VideoInformation.getPlaylistId();
+        long pos = Math.max(0L, positionMs);
         lastActivePlayback = new SnapshotState(
                 currentAccount,
                 videoId,
@@ -192,7 +338,7 @@ public final class AccountSwitchPlaybackKeeper {
         final SnapshotState resolvedSnap = snap;
         Logger.printDebug(() -> "Account switch detected (" + oldAccount + " -> " + newAccount
                 + "), scheduling playback continuation for " + resolvedSnap.videoId + " at " + resolvedSnap.positionMs + "ms");
-        Utils.runOnMainThreadDelayed(() -> attemptContinueAfterSwitch(0), 280L);
+        scheduleDelayed(() -> attemptContinueAfterSwitch(0), 280L);
     }
 
     /**
@@ -204,7 +350,7 @@ public final class AccountSwitchPlaybackKeeper {
         if (handoff == null || !isEnabled()) {
             return;
         }
-        long now = SystemClock.elapsedRealtime();
+        long now = clock.getAsLong();
         if (now - handoff.updatedElapsedMs > HANDOFF_TTL_MS || now < explicitlyDismissedUntilMs || attempt > 24) {
             if (pendingSwitchHandoff == handoff) {
                 pendingSwitchHandoff = null;
@@ -222,13 +368,13 @@ public final class AccountSwitchPlaybackKeeper {
                 pendingSwitchHandoff = null;
                 return;
             }
-            Utils.runOnMainThreadDelayed(() -> attemptContinueAfterSwitch(attempt + 1), RETRY_INTERVAL_MS);
+            scheduleDelayed(() -> attemptContinueAfterSwitch(attempt + 1), RETRY_INTERVAL_MS);
             return;
         }
 
         Activity activity = Utils.getActivity();
         if (activity == null || activity.isFinishing() || activity.isDestroyed() || !activity.hasWindowFocus()) {
-            Utils.runOnMainThreadDelayed(() -> attemptContinueAfterSwitch(attempt + 1), RETRY_INTERVAL_MS);
+            scheduleDelayed(() -> attemptContinueAfterSwitch(attempt + 1), RETRY_INTERVAL_MS);
             return;
         }
 
@@ -261,7 +407,7 @@ public final class AccountSwitchPlaybackKeeper {
             return;
         }
 
-        Utils.runOnMainThreadDelayed(() -> attemptContinueAfterSwitch(attempt + 1), RETRY_INTERVAL_MS);
+        scheduleDelayed(() -> attemptContinueAfterSwitch(attempt + 1), RETRY_INTERVAL_MS);
     }
 
     private static void dispatchResumeCommand(CommandRouterPatch.CommandRouter router, SnapshotState handoff) {
@@ -290,7 +436,7 @@ public final class AccountSwitchPlaybackKeeper {
         if (pollCount > 20) {
             return;
         }
-        Utils.runOnMainThreadDelayed(() -> {
+        scheduleDelayed(() -> {
             if (!videoId.equals(VideoInformation.getVideoId())
                     || PlayerType.getCurrent().isNoneOrHidden()) {
                 scheduleSeekAfterHandoff(videoId, positionMs, pollCount + 1);

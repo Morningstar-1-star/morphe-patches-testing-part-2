@@ -224,10 +224,19 @@ public final class PlaybackSessionPatch {
         }
     }
 
-    public static void attachAccount(AccountProvider provider) {
+    static void setAccountProviderForTest(@Nullable AccountProvider provider) {
+        accountProvider = new WeakReference<>(provider);
+    }
+
+    public static void attachAccount(@Nullable AccountProvider provider) {
+        if (provider == null) return;
         if (enabled() || AccountSwitchPlaybackKeeper.isEnabled()) {
-            accountProvider = new WeakReference<>(provider);
-            AccountSwitchPlaybackKeeper.observePlayback(currentAccount());
+            boolean providerChanged = accountProvider.get() != provider;
+            if (providerChanged) {
+                accountProvider = new WeakReference<>(provider);
+            }
+            AccountSwitchPlaybackKeeper.onAccountProviderAttached(
+                    providerChanged, PlaybackSessionPatch::currentAccount);
         }
     }
 
@@ -271,12 +280,24 @@ public final class PlaybackSessionPatch {
         return snapshot.hadCaptionsEnabled() && !captionsHidden.getAsBoolean();
     }
 
+    // hookCurrentAccountProvider injects attachAccount() at method entry; guard against any re-entrant read.
+    private static final ThreadLocal<Boolean> READING_ACCOUNT =
+            ThreadLocal.withInitial(() -> Boolean.FALSE);
+
     @Nullable
-    private static String currentAccount() {
-        AccountProvider provider = accountProvider.get();
-        Account account = provider == null ? null : provider.patch_sessionAccount();
-        return account == null || account.incognito() || account.id() == null || account.id().isEmpty()
-                ? null : account.id();
+    static String currentAccount() {
+        if (Boolean.TRUE.equals(READING_ACCOUNT.get())) {
+            return null;
+        }
+        READING_ACCOUNT.set(Boolean.TRUE);
+        try {
+            AccountProvider provider = accountProvider.get();
+            Account account = provider == null ? null : provider.patch_sessionAccount();
+            return account == null || account.incognito() || account.id() == null || account.id().isEmpty()
+                    ? null : account.id();
+        } finally {
+            READING_ACCOUNT.set(Boolean.FALSE);
+        }
     }
 
     @Nullable
@@ -326,7 +347,9 @@ public final class PlaybackSessionPatch {
     }
 
     public static void videoTimeChanged(long ignoredTime) {
-        AccountSwitchPlaybackKeeper.observePlayback(currentAccount());
+        if (AccountSwitchPlaybackKeeper.isEnabled()) {
+            AccountSwitchPlaybackKeeper.observePlayback(currentAccount());
+        }
         if (enabled()) Utils.runOnMainThreadNowOrLater(() -> save(false));
     }
 

@@ -31,8 +31,11 @@ import android.widget.TextView;
 
 import org.junit.Test;
 
+import java.util.ArrayDeque;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 
 import app.morphe.extension.shared.innertube.queue.PlaylistQueueRenderer.Item;
@@ -374,6 +377,114 @@ public class PlaybackSessionStartupTest {
             lifecycle.onActivityDestroyed(deepLink);
             saved.set(null, previousSnapshot);
             initialized.setBoolean(null, wasInitialized);
+        }
+    }
+
+    @Test
+    public void attachAccountDoesNotRecurseWhenNativeGetterInvokesHookAtEntry() {
+        var queue = new ArrayDeque<Runnable>();
+        var now = new AtomicLong(1_000L);
+        var getterCalls = new AtomicInteger();
+        var accountId = new AtomicReference<>("account-A");
+
+        AccountSwitchPlaybackKeeper.setEnabledForTest(Boolean.TRUE);
+        AccountSwitchPlaybackKeeper.setTestHooks((action, delayMs) -> queue.addLast(action), now::get);
+        AccountSwitchPlaybackKeeper.resetForTest();
+        try {
+            // Mirrors hookCurrentAccountProvider: patch_sessionAccount() calls the native getter,
+            // whose instruction 0 immediately calls PlaybackSessionPatch.attachAccount(this).
+            PlaybackSessionPatch.AccountProvider nativeProvider = new PlaybackSessionPatch.AccountProvider() {
+                @Override
+                public PlaybackSessionPatch.Account patch_sessionAccount() {
+                    getterCalls.incrementAndGet();
+                    PlaybackSessionPatch.attachAccount(this);
+                    return new PlaybackSessionPatch.Account(accountId.get(), false);
+                }
+            };
+
+            for (int i = 0; i < 50; i++) {
+                PlaybackSessionPatch.attachAccount(nativeProvider);
+            }
+            assertEquals(0, getterCalls.get());
+            assertEquals(1, queue.size());
+
+            while (!queue.isEmpty()) {
+                queue.removeFirst().run();
+            }
+            assertEquals(1, getterCalls.get());
+            assertEquals("account-A", AccountSwitchPlaybackKeeper.getCurrentAccountKey());
+
+            // Subsequent calls on the same idle provider must not flood the main thread.
+            now.addAndGet(5_000L);
+            for (int i = 0; i < 50; i++) {
+                PlaybackSessionPatch.attachAccount(nativeProvider);
+            }
+            assertTrue(queue.isEmpty());
+            assertEquals("account-A", PlaybackSessionPatch.currentAccount());
+        } finally {
+            PlaybackSessionPatch.setAccountProviderForTest(null);
+            AccountSwitchPlaybackKeeper.resetForTest();
+            AccountSwitchPlaybackKeeper.setTestHooks(null, null);
+            AccountSwitchPlaybackKeeper.setEnabledForTest(null);
+        }
+    }
+
+    @Test
+    public void currentAccountGuardsAgainstDirectReentrantCall() {
+        var innerRead = new AtomicReference<>("UNSET");
+        PlaybackSessionPatch.AccountProvider reentrant = new PlaybackSessionPatch.AccountProvider() {
+            @Override
+            public PlaybackSessionPatch.Account patch_sessionAccount() {
+                innerRead.set(PlaybackSessionPatch.currentAccount());
+                return new PlaybackSessionPatch.Account("account-outer", false);
+            }
+        };
+        try {
+            PlaybackSessionPatch.setAccountProviderForTest(reentrant);
+            assertEquals("account-outer", PlaybackSessionPatch.currentAccount());
+            assertNull(innerRead.get());
+        } finally {
+            PlaybackSessionPatch.setAccountProviderForTest(null);
+        }
+    }
+
+    @Test
+    public void accountSwitchDetectedViaHookSchedulesContinuationHandoff() {
+        var queue = new ArrayDeque<Runnable>();
+        var now = new AtomicLong(2_000L);
+        var activeAccount = new AtomicReference<>("account-A");
+
+        AccountSwitchPlaybackKeeper.setEnabledForTest(Boolean.TRUE);
+        AccountSwitchPlaybackKeeper.setTestHooks((action, delayMs) -> queue.addLast(action), now::get);
+        AccountSwitchPlaybackKeeper.resetForTest();
+        try {
+            PlaybackSessionPatch.AccountProvider provider = new PlaybackSessionPatch.AccountProvider() {
+                @Override
+                public PlaybackSessionPatch.Account patch_sessionAccount() {
+                    PlaybackSessionPatch.attachAccount(this);
+                    return new PlaybackSessionPatch.Account(activeAccount.get(), false);
+                }
+            };
+            PlaybackSessionPatch.setAccountProviderForTest(provider);
+
+            AccountSwitchPlaybackKeeper.observePlaybackState(
+                    "account-A", PlayerType.WATCH_WHILE_MAXIMIZED, false,
+                    "vid12345678", "PL1234", 42_000L, true);
+            assertFalse(AccountSwitchPlaybackKeeper.isSwitchHandoffActive());
+
+            now.addAndGet(500L);
+            activeAccount.set("account-B");
+            PlaybackSessionPatch.attachAccount(provider);
+            assertEquals(1, queue.size());
+
+            queue.removeFirst().run();
+            assertTrue(AccountSwitchPlaybackKeeper.isSwitchHandoffActive());
+            assertEquals("account-B", AccountSwitchPlaybackKeeper.getCurrentAccountKey());
+        } finally {
+            PlaybackSessionPatch.setAccountProviderForTest(null);
+            AccountSwitchPlaybackKeeper.resetForTest();
+            AccountSwitchPlaybackKeeper.setTestHooks(null, null);
+            AccountSwitchPlaybackKeeper.setEnabledForTest(null);
         }
     }
 

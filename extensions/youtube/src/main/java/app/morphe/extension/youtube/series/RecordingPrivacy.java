@@ -61,12 +61,16 @@ public final class RecordingPrivacy {
             salt = preferences.getString("salt", UUID.randomUUID().toString());
         }
         String account = null;
+        String rawKey = null;
         boolean incognito = false;
         try {
             Source provider = source;
             Identity identity = provider == null ? null : provider.patch_seriesTrackerIdentity();
             if (identity != null && identity.key != null) {
                 incognito = identity.incognito;
+                if (!incognito && !identity.key.isEmpty()) {
+                    rawKey = identity.key;
+                }
                 // Only the digest of the opaque identity is persisted for consent matching.
                 byte[] digest = MessageDigest.getInstance("SHA-256").digest(
                         (salt + "\0" + identity.key)
@@ -83,8 +87,8 @@ public final class RecordingPrivacy {
             Logger.printException(() -> "refresh failure", ex);
         }
         policy.observe(account, incognito, Settings.SERIES_TRACKER_RECORD_PROGRESS.get());
-        if (account != null && !incognito) {
-            AccountSwitchPlaybackKeeper.onAccountIdentityObserved(account);
+        if (rawKey != null && !incognito) {
+            AccountSwitchPlaybackKeeper.onAccountIdentityObserved(rawKey);
         }
     }
 
