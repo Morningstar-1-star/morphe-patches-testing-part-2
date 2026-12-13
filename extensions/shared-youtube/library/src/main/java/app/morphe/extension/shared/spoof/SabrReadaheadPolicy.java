@@ -14,20 +14,22 @@ import java.util.Map;
  * Pure-Java bitrate and readahead budget policy used by {@link SabrReadaheadLimit}.
  * <p>
  * Tracks audio formats separately from the most recently active video format so switching
- * resolutions or playing inline feed previews does not sum stale video bitrates and halve readahead.
+ * resolutions, static low-bitrate scenes, or transient keyframe spikes do not starve readahead.
  */
 public final class SabrReadaheadPolicy {
 
-    public static final long MIN_READAHEAD_MS = 20_000L;
+    public static final long MIN_READAHEAD_MS = 25_000L;
     public static final long MAX_READAHEAD_MS = 120_000L;
     public static final long FORMAT_EXPIRATION_MS = 30_000L;
-    private static final double BITRATE_DECAY = 0.9;
-    /** Formats at or below ~512 kbps (64 B/ms) are treated as audio streams. */
+    /** Smooths keyframe bursts instead of sticking on peak segment bitrate for 30+ seconds. */
+    private static final double BITRATE_EMA_ALPHA = 0.35;
+    /** Fallback threshold (~512 kbps) for unknown itags when classifying audio vs video. */
     private static final double AUDIO_THRESHOLD_BYTES_PER_MS = 64.0;
 
     private static final class FormatSample {
         double bytesPerMs;
         long receivedTimeMs;
+        boolean audio;
     }
 
     private final long maxBufferedBytes;
@@ -43,19 +45,36 @@ public final class SabrReadaheadPolicy {
         return Math.min(128L * 1024 * 1024, Math.max(32L * 1024 * 1024, maxHeapBytes / 4));
     }
 
+    private static boolean isKnownAudioItag(int itag) {
+        return switch (itag) {
+            case 139, 140, 141, 171, 172, 249, 250, 251, 256, 258, 327, 328, 338, 599, 600 -> true;
+            default -> false;
+        };
+    }
+
+    private static boolean isKnownVideoItag(int itag) {
+        return !isKnownAudioItag(itag) && (itag == 18 || (itag >= 133 && itag <= 138) || itag == 160 || itag >= 242);
+    }
+
     public synchronized void recordFormatBitrate(int itag, double bytesPerMs, long nowMs) {
         if (bytesPerMs <= 0) {
             return;
         }
+        final boolean isAudio = isKnownAudioItag(itag)
+                || (!isKnownVideoItag(itag) && bytesPerMs <= AUDIO_THRESHOLD_BYTES_PER_MS);
         FormatSample sample = samples.get(itag);
         if (sample == null) {
             sample = new FormatSample();
+            sample.bytesPerMs = bytesPerMs;
+            sample.audio = isAudio;
             samples.put(itag, sample);
+        } else {
+            sample.bytesPerMs = sample.bytesPerMs * (1.0 - BITRATE_EMA_ALPHA) + bytesPerMs * BITRATE_EMA_ALPHA;
+            sample.audio = isAudio;
         }
-        sample.bytesPerMs = Math.max(bytesPerMs, sample.bytesPerMs * BITRATE_DECAY);
         sample.receivedTimeMs = nowMs;
 
-        if (bytesPerMs > AUDIO_THRESHOLD_BYTES_PER_MS) {
+        if (!isAudio) {
             lastVideoItag = itag;
             lastVideoReceivedMs = nowMs;
         }
@@ -76,7 +95,7 @@ public final class SabrReadaheadPolicy {
                 it.remove();
                 continue;
             }
-            if (sample.bytesPerMs <= AUDIO_THRESHOLD_BYTES_PER_MS) {
+            if (sample.audio) {
                 audioBytesPerMs = Math.max(audioBytesPerMs, sample.bytesPerMs);
             } else if (entry.getKey() == lastVideoItag) {
                 activeVideoBytesPerMs = sample.bytesPerMs;
@@ -86,7 +105,7 @@ public final class SabrReadaheadPolicy {
         // If the most recent video expired before other non-expired video formats, fall back to max active video.
         if (activeVideoBytesPerMs <= 0.0) {
             for (FormatSample sample : samples.values()) {
-                if (sample.bytesPerMs > AUDIO_THRESHOLD_BYTES_PER_MS) {
+                if (!sample.audio) {
                     activeVideoBytesPerMs = Math.max(activeVideoBytesPerMs, sample.bytesPerMs);
                 }
             }

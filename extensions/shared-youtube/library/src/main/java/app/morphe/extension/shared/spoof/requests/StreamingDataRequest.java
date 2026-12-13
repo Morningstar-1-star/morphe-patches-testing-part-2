@@ -166,8 +166,34 @@ public class StreamingDataRequest {
                 return;
             }
         }
-        // Warm only the primary active client at cold start; fallback visitor IDs are fetched on demand in send().
+        // Warm the primary client immediately, then warm fallback clients asynchronously so
+        // videos that fall back from TV_SABR to TV_SABR_WII_U / TV_DASH / ANDROID_CREATOR never stall.
         VisitorIdRequester.getVisitorId(primary, authorization);
+        final ClientType primaryClient = primary;
+        Utils.runOnBackgroundThread(() -> {
+            for (ClientType fallback : clientOrder) {
+                if (fallback == primaryClient || skipClient(fallback)) {
+                    continue;
+                }
+                if (fallback.requireJS) {
+                    JavaScriptManager.warmUpInBackground();
+                }
+                String fallbackAuth = null;
+                if (fallback.canLogin) {
+                    if (Utils.isNotEmpty(appAuthorization)) {
+                        fallbackAuth = appAuthorization;
+                    } else if (fallback.requireLogin) {
+                        continue;
+                    }
+                } else if (fallback.supportsOAuth2 && fallback.requireLogin) {
+                    fallbackAuth = OAuth2Requester.getAndUpdateAccessTokenIfNeeded(false);
+                    if (!Utils.isNotEmpty(fallbackAuth)) {
+                        continue;
+                    }
+                }
+                VisitorIdRequester.getVisitorId(fallback, fallbackAuth);
+            }
+        });
     }
 
     private static final String AUTHORIZATION_HEADER = "Authorization"; // Available only to logged-in users.
@@ -347,6 +373,18 @@ public class StreamingDataRequest {
     public static boolean playerClientUsesSABR(@Nullable String videoId) {
         StreamData stream = videoId == null ? null : playerStreams.get(videoId);
         return stream != null && stream.client.requireSABR;
+    }
+
+    /**
+     * @return The active spoofed client for the video, falling back to the last player stream client.
+     */
+    @Nullable
+    public static ClientType getPlayerClientType(@Nullable String videoId) {
+        StreamData stream = videoId == null ? null : playerStreams.get(videoId);
+        if (stream == null) {
+            stream = lastPlayerStream;
+        }
+        return stream == null ? null : stream.client;
     }
 
     /**

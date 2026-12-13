@@ -67,7 +67,6 @@ import app.morphe.extension.shared.ResourceType;
 import app.morphe.extension.shared.ResourceUtils;
 import app.morphe.extension.shared.Utils;
 import app.morphe.extension.shared.settings.Setting;
-import app.morphe.extension.shared.settings.SharedYouTubeSettings;
 import app.morphe.extension.shared.settings.preference.SeekBarPreference;
 import app.morphe.extension.shared.theme.ThemeUtils;
 import app.morphe.extension.shared.ui.Dim;
@@ -256,7 +255,10 @@ public final class GlassMenusPatch {
      * this call.
      */
     public static void onPopupWindow(@Nullable PopupWindow popup) {
-        if (popup == null || !isEnabled()) return;
+        if (popup == null) return;
+        // Disable bouncy spring/overshoot popup animations across all feed and overflow menus.
+        popup.setAnimationStyle(0);
+        if (!isEnabled()) return;
 
         Utils.runOnMainThreadDelayed(() -> {
             try {

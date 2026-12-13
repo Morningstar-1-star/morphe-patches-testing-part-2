@@ -619,7 +619,8 @@ public final class PlaybackSessionPatch {
                             snapshot.videoId(),
                             snapshot.playlistId(),
                             snapshot.positionMilliseconds(),
-                            snapshot.kind() == PlaybackSessionSnapshot.Kind.LIVE
+                            snapshot.kind() == PlaybackSessionSnapshot.Kind.LIVE,
+                            snapshot.queueForRestore()
                     );
                 }
                 cancelStartup();
@@ -713,6 +714,26 @@ public final class PlaybackSessionPatch {
     @Nullable
     public static Object prepareWatchDescriptor(Object original, @Nullable Map<?, ?> context) {
         try {
+            if (context != null
+                    && context.get(AccountSwitchPlaybackKeeper.HANDOFF_CONTEXT)
+                    instanceof AccountSwitchPlaybackKeeper.HandoffRequest handoff
+                    && original instanceof Descriptor descriptor
+                    && handoff.videoId().equals(descriptor.patch_sessionVideoId())) {
+                var queue = handoff.nativeQueue();
+                if (queue != null
+                        && !NativePlaylistQueuePatch.prepareSessionQueue(queue, handoff.positionMs())) {
+                    descriptor = descriptor.patch_newSessionQueue(queue.upcoming());
+                }
+                if (handoff.positionMs() > 0L) {
+                    descriptor.patch_setSessionPosition(handoff.positionMs());
+                }
+                if (!handoff.shouldPlay()) {
+                    descriptor.patch_startSessionPaused();
+                }
+                Logger.printDebug(() -> "Applied handoff descriptor position=" + handoff.positionMs()
+                        + "ms queue=" + (queue != null) + " for " + handoff.videoId());
+                return descriptor;
+            }
             if (context == null || !(context.get(RESTORE_CONTEXT) instanceof RestoreRequest request)) {
                 if (enabled()) onRegularWatchCommand(original);
                 return original;

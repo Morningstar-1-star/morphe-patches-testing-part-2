@@ -23,7 +23,6 @@ import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Drawable;
 import android.view.View;
 import android.view.animation.DecelerateInterpolator;
-import android.view.animation.OvershootInterpolator;
 
 import androidx.annotation.ColorInt;
 import androidx.annotation.NonNull;
@@ -372,12 +371,8 @@ public final class GlassCapsuleDrawable extends Drawable {
         shaderTop = Float.NaN;
         indicatorShaderStyle = STYLE_UNKNOWN;
         strokePaint.setStrokeWidth(enabled ? LIQUID_STROKE_WIDTH : STROKE_WIDTH);
-        indicatorAnimator.setDuration(enabled
-                ? LIQUID_INDICATOR_ANIMATION_MILLISECONDS
-                : INDICATOR_ANIMATION_MILLISECONDS);
-        indicatorAnimator.setInterpolator(enabled
-                ? new OvershootInterpolator(LIQUID_OVERSHOOT_TENSION)
-                : new DecelerateInterpolator());
+        indicatorAnimator.setDuration(INDICATOR_ANIMATION_MILLISECONDS);
+        indicatorAnimator.setInterpolator(new DecelerateInterpolator());
         updateStyle();
     }
 
@@ -688,23 +683,14 @@ public final class GlassCapsuleDrawable extends Drawable {
 
         float left = targetLeft;
         float right = targetRight;
-        float jelloStretch = 0f;
         if (animationFromValid && indicatorAnimator.isRunning()) {
             final float fraction = (float) indicatorAnimator.getAnimatedValue();
             left = animationFromLeft + (targetLeft - animationFromLeft) * fraction;
             right = animationFromRight + (targetRight - animationFromRight) * fraction;
-            if (liquidGlass) {
-                final float progress = Math.max(0f, Math.min(1f, fraction));
-                jelloStretch = (float) Math.sin(progress * Math.PI) * Dim.dp(6);
-                left = Math.max(minLeft, left - jelloStretch * 0.5f);
-                right = Math.min(maxRight, right + jelloStretch * 0.5f);
-            }
         }
         if (right - left <= 0) return;
 
-        final float verticalInset = liquidGlass
-                ? Math.max(Dim.dp2, INDICATOR_INSET - jelloStretch * 0.15f)
-                : INDICATOR_INSET;
+        final float verticalInset = INDICATOR_INSET;
         scratch.set(left, capsule.top + verticalInset, right, capsule.bottom - verticalInset);
         if (scratch.height() <= 0) return;
         // The corners follow the corners of the capsule, half the height with a round capsule.

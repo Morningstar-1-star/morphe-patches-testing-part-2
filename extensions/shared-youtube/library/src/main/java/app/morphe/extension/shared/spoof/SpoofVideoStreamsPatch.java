@@ -767,9 +767,14 @@ public class SpoofVideoStreamsPatch {
             MediaHttpRequest requestToStart = request;
             byte[] body = request.patch_getBody();
             if (body != null) {
-                // The other TV clients that use SABR are the same client on another device.
+                // Match the exact TV SABR client (e.g. TV_SABR vs TV_SABR_WII_U) so SABR device info
+                // matches the player response and does not trigger per-video CDN throttling/reloads.
                 if (ClientType.TV_SABR.clientName.equals(urlClient)) {
-                    byte[] clientInfo = SabrRequestBody.buildClientInfo(ClientType.TV_SABR, getLocaleOverride());
+                    ClientType activeClient = StreamingDataRequest.getPlayerClientType(uri.getQueryParameter("id"));
+                    ClientType tvClient = (activeClient == ClientType.TV_SABR || activeClient == ClientType.TV_SABR_WII_U)
+                            ? activeClient
+                            : ClientType.TV_SABR;
+                    byte[] clientInfo = SabrRequestBody.buildClientInfo(tvClient, getLocaleOverride());
                     requestToStart = request.patch_withBodyAndHeaders(
                             SabrRequestBody.replaceClientInfo(body, clientInfo), request.patch_getHeaders());
                 } else if (ClientType.MWEB.clientName.equals(urlClient)

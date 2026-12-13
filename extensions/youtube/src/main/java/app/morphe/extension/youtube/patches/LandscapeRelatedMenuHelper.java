@@ -605,12 +605,12 @@ public final class LandscapeRelatedMenuHelper {
                 canvas.drawLine(cx - arm, cy, cx + arm, cy, linePaint);
                 canvas.drawLine(cx, cy - arm, cx, cy + arm, linePaint);
             } else {
-                // Horizontal three dots
+                // Vertical three dots
                 float dotR = Math.max(1.5f, radius * 0.13f);
                 float spacing = radius * 0.38f;
-                canvas.drawCircle(cx - spacing, cy, dotR, dotPaint);
+                canvas.drawCircle(cx, cy - spacing, dotR, dotPaint);
                 canvas.drawCircle(cx, cy, dotR, dotPaint);
-                canvas.drawCircle(cx + spacing, cy, dotR, dotPaint);
+                canvas.drawCircle(cx, cy + spacing, dotR, dotPaint);
             }
         }
 

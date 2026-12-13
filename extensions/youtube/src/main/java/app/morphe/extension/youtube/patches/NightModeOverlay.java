@@ -10,7 +10,6 @@ import android.app.Activity;
 import android.app.Application;
 import android.content.SharedPreferences;
 import android.content.pm.ActivityInfo;
-import android.graphics.Color;
 import android.os.Build;
 import android.os.Bundle;
 import android.view.View;
@@ -22,7 +21,9 @@ import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 
 import java.lang.ref.WeakReference;
+import java.util.ArrayList;
 import java.util.Collections;
+import java.util.List;
 import java.util.Map;
 import java.util.WeakHashMap;
 
@@ -35,36 +36,40 @@ import app.morphe.extension.youtube.shared.PlayerType;
 import app.morphe.extension.youtube.shared.ShortsPlayerState;
 
 /**
- * Player-scoped pass-through dimmer and color temperature overlay ("Night Mode").
- * Lowers brightness smoothly below Android's hardware minimum without GPU shaders,
- * scopes strictly to the watch player viewport when {@link Settings#NIGHT_MODE_PLAYER_ONLY}
- * is enabled, and clamps safely during HDR playback.
+ * Software Night Mode dimmer overlay for comfortable late-night viewing.
+ * <p>
+ * Never dims Picture-in-Picture windows and removes the overlay view synchronously on disable
+ * so PiP and backgrounded activities can never get stuck dimmed after toggling Night Mode.
  */
-@SuppressWarnings("unused")
 public final class NightModeOverlay {
 
     private static final String SCRIM_TAG = "morphe_night_mode_scrim";
+
+    /**
+     * Maximum dimming alpha allowed when HDR playback is active so highlights are not crushed.
+     */
     private static final int MAX_HDR_INTENSITY_PERCENT = 70;
 
     private static final Map<Activity, WeakReference<View>> SCRIMS =
             Collections.synchronizedMap(new WeakHashMap<>());
+    private static final Map<Activity, Boolean> TRACKED_ACTIVITIES =
+            Collections.synchronizedMap(new WeakHashMap<>());
+
     private static volatile WeakReference<Activity> currentActivity = new WeakReference<>(null);
     private static volatile WeakReference<View> watchPlayerRef = new WeakReference<>(null);
     private static volatile boolean lifecycleRegistered;
     private static volatile boolean prefsRegistered;
     private static volatile boolean playerObserverRegistered;
 
-    @SuppressWarnings("FieldCanBeLocal")
     private static final View.OnLayoutChangeListener PLAYER_LAYOUT_LISTENER =
-            (v, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) -> {
-                if (left != oldLeft || top != oldTop || right != oldRight || bottom != oldBottom) {
-                    if (Settings.NIGHT_MODE.get()) {
+            (v, l, t, r, b, ol, ot, or_, ob) -> {
+                if (l != ol || t != ot || r != or_ || b != ob) {
+                    if (Settings.NIGHT_MODE.get() || !SCRIMS.isEmpty()) {
                         refreshAll();
                     }
                 }
             };
 
-    @SuppressWarnings("FieldCanBeLocal")
     private static final SharedPreferences.OnSharedPreferenceChangeListener PREFS_LISTENER =
             (prefs, key) -> {
                 if (Settings.NIGHT_MODE.key.equals(key)
@@ -88,6 +93,7 @@ public final class NightModeOverlay {
         }
         try {
             currentActivity = new WeakReference<>(activity);
+            TRACKED_ACTIVITIES.put(activity, Boolean.TRUE);
             ensureObserversRegistered(activity);
             if (!Settings.NIGHT_MODE.get() && SCRIMS.isEmpty()) {
                 return;
@@ -124,21 +130,31 @@ public final class NightModeOverlay {
     }
 
     /**
-     * Re-evaluates night-mode dimmer state across all tracked activities.
+     * Re-evaluates night-mode dimmer state across all tracked activities immediately on the main thread.
      */
     public static void refreshAll() {
         Utils.runOnMainThreadNowOrLater(() -> {
+            List<Activity> targets = new ArrayList<>();
             Activity active = currentActivity.get();
-            synchronized (SCRIMS) {
-                if (active != null && !active.isFinishing() && !active.isDestroyed()
-                        && !SCRIMS.containsKey(active) && Settings.NIGHT_MODE.get()) {
-                    applyToActivity(active);
-                }
-                for (Activity activity : SCRIMS.keySet()) {
-                    if (activity != null && !activity.isFinishing() && !activity.isDestroyed()) {
-                        applyToActivity(activity);
+            if (active != null && !active.isFinishing() && !active.isDestroyed()) {
+                targets.add(active);
+            }
+            synchronized (TRACKED_ACTIVITIES) {
+                for (Activity a : TRACKED_ACTIVITIES.keySet()) {
+                    if (a != null && !a.isFinishing() && !a.isDestroyed() && !targets.contains(a)) {
+                        targets.add(a);
                     }
                 }
+            }
+            synchronized (SCRIMS) {
+                for (Activity a : SCRIMS.keySet()) {
+                    if (a != null && !a.isFinishing() && !a.isDestroyed() && !targets.contains(a)) {
+                        targets.add(a);
+                    }
+                }
+            }
+            for (Activity activity : targets) {
+                applyToActivity(activity);
             }
         });
     }
@@ -172,6 +188,13 @@ public final class NightModeOverlay {
         return !playerOnly || activePlayerViewport;
     }
 
+    private static boolean isInPictureInPicture(Activity activity, PlayerType playerType) {
+        if (playerType == PlayerType.WATCH_WHILE_PICTURE_IN_PICTURE) {
+            return true;
+        }
+        return Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && activity.isInPictureInPictureMode();
+    }
+
     private static void ensureObserversRegistered(Activity activity) {
         if (!prefsRegistered && Setting.preferences != null && Setting.preferences.preferences != null) {
             prefsRegistered = true;
@@ -189,11 +212,13 @@ public final class NightModeOverlay {
         app.registerActivityLifecycleCallbacks(new Application.ActivityLifecycleCallbacks() {
             @Override
             public void onActivityCreated(@NonNull Activity a, @Nullable Bundle savedInstanceState) {
+                TRACKED_ACTIVITIES.put(a, Boolean.TRUE);
             }
 
             @Override
             public void onActivityStarted(@NonNull Activity a) {
                 currentActivity = new WeakReference<>(a);
+                TRACKED_ACTIVITIES.put(a, Boolean.TRUE);
                 if (Settings.NIGHT_MODE.get() || !SCRIMS.isEmpty()) {
                     applyToActivity(a);
                 }
@@ -202,6 +227,7 @@ public final class NightModeOverlay {
             @Override
             public void onActivityResumed(@NonNull Activity a) {
                 currentActivity = new WeakReference<>(a);
+                TRACKED_ACTIVITIES.put(a, Boolean.TRUE);
                 if (Settings.NIGHT_MODE.get() || !SCRIMS.isEmpty()) {
                     applyToActivity(a);
                 }
@@ -209,10 +235,20 @@ public final class NightModeOverlay {
 
             @Override
             public void onActivityPaused(@NonNull Activity a) {
+                // Entering PiP triggers onActivityPaused before or alongside PiP window resize;
+                // immediately strip any scrim so the PiP video never stays dimmed.
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && a.isInPictureInPictureMode()) {
+                    applyToActivity(a);
+                } else if (!Settings.NIGHT_MODE.get() && SCRIMS.containsKey(a)) {
+                    applyToActivity(a);
+                }
             }
 
             @Override
             public void onActivityStopped(@NonNull Activity a) {
+                if (!Settings.NIGHT_MODE.get() && SCRIMS.containsKey(a)) {
+                    applyToActivity(a);
+                }
             }
 
             @Override
@@ -222,6 +258,7 @@ public final class NightModeOverlay {
             @Override
             public void onActivityDestroyed(@NonNull Activity a) {
                 SCRIMS.remove(a);
+                TRACKED_ACTIVITIES.remove(a);
             }
         });
     }
@@ -242,19 +279,29 @@ public final class NightModeOverlay {
         if (activity == null || activity.isFinishing() || activity.isDestroyed()) {
             return;
         }
-        Window window = activity.getWindow();
-        if (window == null) {
-            return;
-        }
-        View rawDecor = window.peekDecorView();
-        if (!(rawDecor instanceof ViewGroup decor)) {
+        Utils.runOnMainThreadNowOrLater(() -> {
+            if (activity.isFinishing() || activity.isDestroyed()) {
+                return;
+            }
+            Window window = activity.getWindow();
+            if (window == null) {
+                return;
+            }
+            View rawDecor = window.peekDecorView();
+            if (rawDecor instanceof ViewGroup decor) {
+                // Execute synchronously on main thread — decor.post() can stall on paused/PiP activities.
+                applyToDecor(activity, decor);
+                return;
+            }
+            if (!Settings.NIGHT_MODE.get()) {
+                SCRIMS.remove(activity);
+                return;
+            }
             View fallbackDecor = window.getDecorView();
             if (fallbackDecor instanceof ViewGroup fallbackGroup) {
-                fallbackGroup.post(() -> applyToDecor(activity, fallbackGroup));
+                applyToDecor(activity, fallbackGroup);
             }
-            return;
-        }
-        decor.post(() -> applyToDecor(activity, decor));
+        });
     }
 
     private static void applyToDecor(Activity activity, ViewGroup decor) {
@@ -265,18 +312,22 @@ public final class NightModeOverlay {
         final boolean enabled = Settings.NIGHT_MODE.get();
         final boolean playerOnly = Settings.NIGHT_MODE_PLAYER_ONLY.get();
         final PlayerType playerType = PlayerType.getCurrent();
+        final boolean inPip = isInPictureInPicture(activity, playerType);
         final boolean isFullscreen = playerType == PlayerType.WATCH_WHILE_FULLSCREEN;
-        final boolean activePlayer = playerType.isMaximizedOrFullscreen() || ShortsPlayerState.isOpen();
-        final boolean show = shouldShowForState(enabled, playerOnly, activePlayer);
+        final boolean activePlayer = !inPip
+                && (playerType.isMaximizedOrFullscreen() || ShortsPlayerState.isOpen());
+        final boolean show = !inPip && shouldShowForState(enabled, playerOnly, activePlayer);
 
         View scrim = decor.findViewWithTag(SCRIM_TAG);
         if (!show) {
             if (scrim != null) {
                 scrim.setVisibility(View.GONE);
-                SCRIMS.put(activity, new WeakReference<>(scrim));
-            } else {
-                SCRIMS.remove(activity);
+                if (scrim.getParent() instanceof ViewGroup parent) {
+                    parent.removeView(scrim);
+                }
+                decor.invalidate();
             }
+            SCRIMS.remove(activity);
             return;
         }
 

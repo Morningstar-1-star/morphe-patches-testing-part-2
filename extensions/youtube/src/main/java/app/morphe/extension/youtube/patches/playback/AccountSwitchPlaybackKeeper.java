@@ -26,19 +26,35 @@ import app.morphe.extension.shared.innertube.queue.PlaylistQueueRenderer.WatchEn
 import app.morphe.extension.shared.patches.BaseVideoInformation;
 import app.morphe.extension.youtube.patches.CommandRouterPatch;
 import app.morphe.extension.youtube.patches.VideoInformation;
+import app.morphe.extension.youtube.patches.queue.NativePlaylistQueuePatch;
 import app.morphe.extension.youtube.settings.Settings;
 import app.morphe.extension.youtube.shared.PlayerType;
 import app.morphe.extension.youtube.shared.ShortsPlayerState;
 import app.morphe.extension.youtube.shared.VideoState;
 
 /**
- * Preserves ongoing playback across YouTube account switches so changing accounts does not
- * permanently stop or close the currently playing video.
+ * Preserves ongoing playback position and active queue across YouTube account switches so changing
+ * accounts does not restart the video from 0:00 or drop queued videos.
  */
 public final class AccountSwitchPlaybackKeeper {
 
-    private static final long HANDOFF_TTL_MS = 20_000L;
+    /**
+     * Context key passed to {@link CommandRouterPatch.CommandRouter#patch_executeCommand} and read by
+     * {@link PlaybackSessionPatch#prepareWatchDescriptor} so ExoPlayer starts directly at the exact
+     * millisecond and restores any active native queue without restarting from 0:00.
+     */
+    public static final String HANDOFF_CONTEXT = "app.morphe.account_switch_handoff";
+
+    public record HandoffRequest(
+            String videoId,
+            long positionMs,
+            boolean shouldPlay,
+            @Nullable PlaybackSessionSnapshot.Queue nativeQueue
+    ) {}
+
+    private static final long HANDOFF_TTL_MS = 25_000L;
     private static final long RETRY_INTERVAL_MS = 220L;
+    private static final long ZERO_RESET_GUARD_WINDOW_MS = 8_000L;
 
     static final class SnapshotState {
         final String account;
@@ -48,9 +64,17 @@ public final class AccountSwitchPlaybackKeeper {
         final boolean wasMinimized;
         final boolean wasPlaying;
         final long updatedElapsedMs;
+        @Nullable
+        final PlaybackSessionSnapshot.Queue nativeQueue;
 
         SnapshotState(String account, String videoId, String playlistId, long positionMs,
                       boolean wasMinimized, boolean wasPlaying, long updatedElapsedMs) {
+            this(account, videoId, playlistId, positionMs, wasMinimized, wasPlaying, updatedElapsedMs, null);
+        }
+
+        SnapshotState(String account, String videoId, String playlistId, long positionMs,
+                      boolean wasMinimized, boolean wasPlaying, long updatedElapsedMs,
+                      @Nullable PlaybackSessionSnapshot.Queue nativeQueue) {
             this.account = account;
             this.videoId = videoId;
             this.playlistId = playlistId;
@@ -58,6 +82,7 @@ public final class AccountSwitchPlaybackKeeper {
             this.wasMinimized = wasMinimized;
             this.wasPlaying = wasPlaying;
             this.updatedElapsedMs = updatedElapsedMs;
+            this.nativeQueue = nativeQueue;
         }
     }
 
@@ -80,22 +105,27 @@ public final class AccountSwitchPlaybackKeeper {
     };
     private static final PlaybackReader DEFAULT_PLAYBACK_READER = account -> {
         if (ShortsPlayerState.isOpen()) {
-            observePlaybackState(account, PlayerType.getCurrent(), true, null, null, 0L, false);
+            observePlaybackState(account, PlayerType.getCurrent(), true, null, null, 0L, false, null);
             return;
         }
         PlayerType type = PlayerType.getCurrent();
         if (type == null || type.isNoneOrHidden() || type == PlayerType.INLINE_MINIMAL) {
-            observePlaybackState(account, type, false, null, null, 0L, false);
+            observePlaybackState(account, type, false, null, null, 0L, false, null);
             return;
         }
+        String videoId = VideoInformation.getVideoId();
+        PlaybackSessionSnapshot.Queue capturedQueue = BaseVideoInformation.isVideoId(videoId)
+                ? NativePlaylistQueuePatch.captureSessionQueue(videoId)
+                : null;
         observePlaybackState(
                 account,
                 type,
                 false,
-                VideoInformation.getVideoId(),
+                videoId,
                 VideoInformation.getPlaylistId(),
                 VideoInformation.getVideoTime(),
-                VideoState.getCurrent() == VideoState.PLAYING
+                VideoState.getCurrent() == VideoState.PLAYING,
+                capturedQueue
         );
     };
 
@@ -241,18 +271,41 @@ public final class AccountSwitchPlaybackKeeper {
             long positionMs,
             boolean isLive
     ) {
+        handOffFromSessionSnapshot(oldAccount, videoId, playlistId, positionMs, isLive, null);
+    }
+
+    public static synchronized void handOffFromSessionSnapshot(
+            String oldAccount,
+            String videoId,
+            String playlistId,
+            long positionMs,
+            boolean isLive,
+            @Nullable PlaybackSessionSnapshot.Queue nativeQueue
+    ) {
         if (!isEnabled() || !BaseVideoInformation.isVideoId(videoId)) {
             return;
         }
         long now = clock.getAsLong();
+        long resolvedPos = isLive ? 0L : Math.max(0L, positionMs);
+        PlaybackSessionSnapshot.Queue resolvedQueue = nativeQueue;
+        SnapshotState existing = lastActivePlayback;
+        if (existing != null && videoId.equals(existing.videoId)) {
+            if (!isLive && resolvedPos <= 1_500L && existing.positionMs > resolvedPos) {
+                resolvedPos = existing.positionMs;
+            }
+            if (resolvedQueue == null) {
+                resolvedQueue = existing.nativeQueue;
+            }
+        }
         pendingSwitchHandoff = new SnapshotState(
                 oldAccount != null ? oldAccount : "",
                 videoId,
                 playlistId != null ? playlistId : "",
-                isLive ? 0L : Math.max(0L, positionMs),
+                resolvedPos,
                 true,
                 true,
-                now
+                now,
+                resolvedQueue
         );
         scheduleDelayed(() -> attemptContinueAfterSwitch(0), 250L);
     }
@@ -286,6 +339,19 @@ public final class AccountSwitchPlaybackKeeper {
             long positionMs,
             boolean playing
     ) {
+        observePlaybackState(currentAccount, type, shortsOpen, videoId, playlistId, positionMs, playing, null);
+    }
+
+    static synchronized void observePlaybackState(
+            @Nullable String currentAccount,
+            @Nullable PlayerType type,
+            boolean shortsOpen,
+            @Nullable String videoId,
+            @Nullable String playlistId,
+            long positionMs,
+            boolean playing,
+            @Nullable PlaybackSessionSnapshot.Queue nativeQueue
+    ) {
         if (!isEnabled() || currentAccount == null || currentAccount.isEmpty()) {
             return;
         }
@@ -309,15 +375,37 @@ public final class AccountSwitchPlaybackKeeper {
         if (!BaseVideoInformation.isVideoId(videoId)) {
             return;
         }
+
         long pos = Math.max(0L, positionMs);
+        PlaybackSessionSnapshot.Queue queueToKeep = nativeQueue;
+        String resolvedPlaylistId = playlistId == null ? "" : playlistId;
+
+        // Guard against YouTube zeroing out playback time or clearing the queue during account-switch teardown.
+        SnapshotState previous = lastActivePlayback;
+        if (previous != null && videoId.equals(previous.videoId)) {
+            if (pos <= 1_500L && previous.positionMs > 4_000L
+                    && (now - previous.updatedElapsedMs) <= ZERO_RESET_GUARD_WINDOW_MS) {
+                pos = previous.positionMs;
+            }
+            if (queueToKeep == null && previous.nativeQueue != null
+                    && (now - previous.updatedElapsedMs) <= HANDOFF_TTL_MS) {
+                queueToKeep = previous.nativeQueue;
+            }
+            if (resolvedPlaylistId.isEmpty() && !previous.playlistId.isEmpty()
+                    && (now - previous.updatedElapsedMs) <= ZERO_RESET_GUARD_WINDOW_MS) {
+                resolvedPlaylistId = previous.playlistId;
+            }
+        }
+
         lastActivePlayback = new SnapshotState(
                 currentAccount,
                 videoId,
-                playlistId == null ? "" : playlistId,
+                resolvedPlaylistId,
                 pos,
                 type == PlayerType.WATCH_WHILE_MINIMIZED,
                 playing,
-                now
+                now,
+                queueToKeep
         );
     }
 
@@ -327,23 +415,50 @@ public final class AccountSwitchPlaybackKeeper {
             snap = graceDismissedPlayback;
             explicitlyDismissedUntilMs = 0L;
         }
+        // Carry forward an in-flight handoff when switching rapidly across 3+ accounts.
+        if (snap == null && pendingSwitchHandoff != null
+                && (now - pendingSwitchHandoff.updatedElapsedMs) <= HANDOFF_TTL_MS) {
+            snap = pendingSwitchHandoff;
+        }
         graceDismissedPlayback = null;
-        if (snap == null || !oldAccount.equals(snap.account)) {
+        if (snap == null) {
+            return;
+        }
+        if (!oldAccount.equals(snap.account) && snap != pendingSwitchHandoff) {
             return;
         }
         if ((now - snap.updatedElapsedMs) > HANDOFF_TTL_MS) {
             return;
         }
-        pendingSwitchHandoff = snap;
-        final SnapshotState resolvedSnap = snap;
+        // Refresh queue snapshot one final time if still attached.
+        PlaybackSessionSnapshot.Queue latestQueue = snap.nativeQueue;
+        if (latestQueue == null) {
+            try {
+                latestQueue = NativePlaylistQueuePatch.captureSessionQueue(snap.videoId);
+            } catch (Throwable ignored) {
+            }
+        }
+        final SnapshotState resolvedSnap = new SnapshotState(
+                newAccount,
+                snap.videoId,
+                snap.playlistId,
+                snap.positionMs,
+                snap.wasMinimized,
+                snap.wasPlaying,
+                now,
+                latestQueue
+        );
+        pendingSwitchHandoff = resolvedSnap;
+        lastActivePlayback = resolvedSnap;
         Logger.printDebug(() -> "Account switch detected (" + oldAccount + " -> " + newAccount
-                + "), scheduling playback continuation for " + resolvedSnap.videoId + " at " + resolvedSnap.positionMs + "ms");
-        scheduleDelayed(() -> attemptContinueAfterSwitch(0), 280L);
+                + "), scheduling playback continuation for " + resolvedSnap.videoId
+                + " at " + resolvedSnap.positionMs + "ms (queue=" + (resolvedSnap.nativeQueue != null) + ")");
+        scheduleDelayed(() -> attemptContinueAfterSwitch(0), 260L);
     }
 
     /**
-     * Checks after Activity/UI settles if switching accounts stopped/closed the player,
-     * and smoothly restores continuous playback at the exact position.
+     * Checks after Activity/UI settles if switching accounts stopped, closed, or reset the player to 0:00,
+     * and smoothly restores continuous playback at the exact position without losing the active queue.
      */
     public static void attemptContinueAfterSwitch(int attempt) {
         SnapshotState handoff = pendingSwitchHandoff;
@@ -358,12 +473,21 @@ public final class AccountSwitchPlaybackKeeper {
             return;
         }
 
-        // If native player is STILL actively playing the exact same video, no intervention is needed yet,
-        // wait briefly in case teardown completes late during account reload.
         PlayerType type = PlayerType.getCurrent();
         boolean sameVideoOpen = handoff.videoId.equals(VideoInformation.getVideoId())
                 && type != null && !type.isNoneOrHidden() && type != PlayerType.INLINE_MINIMAL;
         if (sameVideoOpen && VideoState.getCurrent() == VideoState.PLAYING) {
+            long currentPos = VideoInformation.getVideoTime();
+            // If YouTube reloaded the same video from 0:00 in place, seek straight back without restarting.
+            if (handoff.positionMs > 4_000L && currentPos < 2_500L && VideoInformation.getVideoLength() > 0L) {
+                VideoInformation.seekTo(handoff.positionMs);
+                if (handoff.nativeQueue != null && NativePlaylistQueuePatch.captureSessionQueue(handoff.videoId) == null) {
+                    NativePlaylistQueuePatch.prepareSessionQueue(handoff.nativeQueue, handoff.positionMs);
+                }
+                pendingSwitchHandoff = null;
+                scheduleSeekAfterHandoff(handoff.videoId, handoff.positionMs, 0, 0);
+                return;
+            }
             if (attempt >= 8) {
                 pendingSwitchHandoff = null;
                 return;
@@ -389,9 +513,12 @@ public final class AccountSwitchPlaybackKeeper {
             // CommandRouter unavailable fallback via internal ACTION_VIEW watch URI.
             pendingSwitchHandoff = null;
             try {
+                if (handoff.nativeQueue != null) {
+                    NativePlaylistQueuePatch.prepareSessionQueue(handoff.nativeQueue, handoff.positionMs);
+                }
                 long sec = Math.max(0L, handoff.positionMs / 1000L);
                 StringBuilder url = new StringBuilder("https://www.youtube.com/watch?v=").append(handoff.videoId);
-                if (!handoff.playlistId.isEmpty()) {
+                if (handoff.nativeQueue == null && !handoff.playlistId.isEmpty()) {
                     url.append("&list=").append(Uri.encode(handoff.playlistId));
                 }
                 if (sec > 0L) {
@@ -401,6 +528,9 @@ public final class AccountSwitchPlaybackKeeper {
                         Uri.parse(url.toString()));
                 intent.setPackage(activity.getPackageName());
                 activity.startActivity(intent);
+                if (handoff.positionMs > 1_500L) {
+                    scheduleSeekAfterHandoff(handoff.videoId, handoff.positionMs, 0, 0);
+                }
             } catch (Exception ex) {
                 Logger.printException(() -> "Account switch fallback open failed", ex);
             }
@@ -413,11 +543,20 @@ public final class AccountSwitchPlaybackKeeper {
     private static void dispatchResumeCommand(CommandRouterPatch.CommandRouter router, SnapshotState handoff) {
         try {
             WatchEndpoint.Builder watch = WatchEndpoint.newBuilder().setVideoId(handoff.videoId);
-            if (!handoff.playlistId.isEmpty()) {
+            if (handoff.positionMs >= 1_000L) {
+                watch.setStartTimeSeconds(handoff.positionMs / 1000f);
+            }
+            if (handoff.nativeQueue == null && !handoff.playlistId.isEmpty()) {
                 watch.setPlaylistId(handoff.playlistId);
             }
             var command = NavigationEndpoint.newBuilder().setWatchEndpoint(watch).build();
             Map<String, Object> context = new HashMap<>();
+            context.put(HANDOFF_CONTEXT, new HandoffRequest(
+                    handoff.videoId,
+                    handoff.positionMs,
+                    handoff.wasPlaying,
+                    handoff.nativeQueue
+            ));
             if (handoff.wasMinimized) {
                 context.put("start_watch_minimized", true);
             }
@@ -425,26 +564,40 @@ public final class AccountSwitchPlaybackKeeper {
             router.patch_executeCommand(command.toByteArray(), context);
 
             if (handoff.positionMs > 1_500L) {
-                scheduleSeekAfterHandoff(handoff.videoId, handoff.positionMs, 0);
+                scheduleSeekAfterHandoff(handoff.videoId, handoff.positionMs, 0, 0);
             }
         } catch (Exception ex) {
             Logger.printException(() -> "dispatchResumeCommand failed after account switch", ex);
         }
     }
 
-    private static void scheduleSeekAfterHandoff(String videoId, long positionMs, int pollCount) {
-        if (pollCount > 20) {
+    /**
+     * Safety-net seek verifier: waits until the player actually reports a loaded duration and active
+     * playback state, then corrects any drift back to 0:00 and confirms the seek stuck.
+     */
+    public static void scheduleSeekAfterHandoff(String videoId, long positionMs, int pollCount, int seekAttempts) {
+        if (pollCount > 32 || seekAttempts >= 3) {
             return;
         }
         scheduleDelayed(() -> {
             if (!videoId.equals(VideoInformation.getVideoId())
                     || PlayerType.getCurrent().isNoneOrHidden()) {
-                scheduleSeekAfterHandoff(videoId, positionMs, pollCount + 1);
+                scheduleSeekAfterHandoff(videoId, positionMs, pollCount + 1, seekAttempts);
                 return;
             }
-            if (Math.abs(VideoInformation.getVideoTime() - positionMs) > 4_000L) {
-                VideoInformation.seekTo(positionMs);
+            VideoState state = VideoState.getCurrent();
+            long length = VideoInformation.getVideoLength();
+            if (length <= 0L || (state != VideoState.PLAYING && state != VideoState.PAUSED)) {
+                scheduleSeekAfterHandoff(videoId, positionMs, pollCount + 1, seekAttempts);
+                return;
             }
-        }, 250L);
+            long targetMs = Math.min(positionMs, Math.max(0L, length - 1_000L));
+            long currentMs = VideoInformation.getVideoTime();
+            if (Math.abs(currentMs - targetMs) > 3_500L) {
+                VideoInformation.seekTo(targetMs);
+                // Re-verify once after 450ms in case ExoPlayer ignored an early seek during init.
+                scheduleSeekAfterHandoff(videoId, targetMs, pollCount + 1, seekAttempts + 1);
+            }
+        }, seekAttempts == 0 ? 250L : 450L);
     }
 }
