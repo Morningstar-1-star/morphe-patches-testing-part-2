@@ -93,10 +93,12 @@ public final class DownloadForegroundService extends Service {
     @Override
     public int onStartCommand(@Nullable Intent intent, int flags, int startId) {
         lastStartId = startId;
-        // Satisfy startForeground contract safely on Android 14/15.
-        if (!postForegroundNotification(buildIdleNotification())) {
-            stopSelf(startId);
-            return START_NOT_STICKY;
+        if (!loopRunning.get()) {
+            // Satisfy startForeground contract safely on Android 14/15 without clobbering active progress.
+            if (!postForegroundNotification(buildIdleNotification())) {
+                stopSelf(startId);
+                return START_NOT_STICKY;
+            }
         }
 
         String action = intent != null ? intent.getAction() : ACTION_START;
@@ -116,6 +118,16 @@ public final class DownloadForegroundService extends Service {
     @Override
     public IBinder onBind(Intent intent) {
         return null;
+    }
+
+    @Override
+    public void onTimeout(int startId, int fgsType) {
+        String current = activeTaskId;
+        if (current != null) {
+            InAppDownloadEngine.requestPause(current);
+        }
+        stopForeground(STOP_FOREGROUND_REMOVE);
+        stopSelf(startId);
     }
 
     @Override
@@ -243,18 +255,18 @@ public final class DownloadForegroundService extends Service {
             text = sb.toString();
         }
 
-        PendingIntent pausePending = PendingIntent.getService(
-                this, task.id.hashCode(),
-                new Intent(this, DownloadForegroundService.class)
-                        .setAction(ACTION_PAUSE)
-                        .putExtra(EXTRA_TASK_ID, task.id),
+        Intent pauseIntent = new Intent(this, DownloadForegroundService.class)
+                .setAction(ACTION_PAUSE)
+                .putExtra(EXTRA_TASK_ID, task.id);
+        PendingIntent pausePending = PendingIntent.getForegroundService(
+                this, task.id.hashCode(), pauseIntent,
                 PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
 
-        PendingIntent cancelPending = PendingIntent.getService(
-                this, task.id.hashCode() + 1,
-                new Intent(this, DownloadForegroundService.class)
-                        .setAction(ACTION_CANCEL)
-                        .putExtra(EXTRA_TASK_ID, task.id),
+        Intent cancelIntent = new Intent(this, DownloadForegroundService.class)
+                .setAction(ACTION_CANCEL)
+                .putExtra(EXTRA_TASK_ID, task.id);
+        PendingIntent cancelPending = PendingIntent.getForegroundService(
+                this, task.id.hashCode() + 1, cancelIntent,
                 PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
 
         return new Notification.Builder(this, CHANNEL_ID)

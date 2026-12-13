@@ -295,12 +295,9 @@ public final class NightModeOverlay {
             }
             if (!Settings.NIGHT_MODE.get()) {
                 SCRIMS.remove(activity);
-                return;
             }
-            View fallbackDecor = window.getDecorView();
-            if (fallbackDecor instanceof ViewGroup fallbackGroup) {
-                applyToDecor(activity, fallbackGroup);
-            }
+            // Do not call window.getDecorView() before super.onCreate() finishes;
+            // ActivityLifecycleCallbacks.onActivityStarted will attach once the decor exists.
         });
     }
 

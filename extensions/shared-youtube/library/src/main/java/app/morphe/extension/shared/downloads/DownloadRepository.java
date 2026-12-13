@@ -209,6 +209,12 @@ public final class DownloadRepository {
     private static void cleanupParts(DownloadTask task) {
         deleteQuietly(task.partVideoPath);
         deleteQuietly(task.partAudioPath);
+        if (task.partVideoPath != null && !task.partVideoPath.isEmpty()) {
+            deleteQuietly(task.partVideoPath + ".clip");
+        }
+        if (task.partAudioPath != null && !task.partAudioPath.isEmpty()) {
+            deleteQuietly(task.partAudioPath + ".clip");
+        }
     }
 
     private static void deleteQuietly(@Nullable String path) {

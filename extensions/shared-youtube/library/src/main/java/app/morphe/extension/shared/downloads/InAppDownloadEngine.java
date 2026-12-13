@@ -162,6 +162,9 @@ public final class InAppDownloadEngine {
                 if (!task.isAudioOnly && task.partAudioPath == null && !task.hasClipRange()) {
                     // Progressive single-file stream already muxed in container.
                     copyFileToDescriptor(task.partVideoPath, handle.getDescriptor(), taskId);
+                } else if (task.isAudioOnly && task.partVideoPath == null && !task.hasClipRange()) {
+                    // Full audio-only stream does not need MediaExtractor/MediaMuxer remuxing.
+                    copyFileToDescriptor(task.partAudioPath, handle.getDescriptor(), taskId);
                 } else {
                     muxPartsToDescriptor(task, handle.getDescriptor());
                 }
@@ -291,11 +294,19 @@ public final class InAppDownloadEngine {
             DownloadRepository repo,
             ServiceCallback callback) throws IOException, DownloadInterruptedException, ExpiredStreamException {
 
-        if (task.hasClipRange() && !task.isWebm
-                && !new File(partPath).exists()
-                && tryDownloadMp4ClipRange(task, isVideo, streamUrl, userAgent, partPath,
-                thisDown, thisTotal, otherDown, otherTotal, speedTracker, repo, callback)) {
-            return;
+        if (task.hasClipRange() && !task.isWebm) {
+            File partFile = new File(partPath);
+            if (new File(partPath + ".clip").exists() && partFile.length() > 0L) {
+                long clipSize = partFile.length();
+                thisDown[0] = clipSize;
+                thisTotal[0] = clipSize;
+                return;
+            }
+            if (!partFile.exists()
+                    && tryDownloadMp4ClipRange(task, isVideo, streamUrl, userAgent, partPath,
+                    thisDown, thisTotal, otherDown, otherTotal, speedTracker, repo, callback)) {
+                return;
+            }
         }
         downloadChunksFull(
                 task, isVideo, streamUrl, userAgent, partPath,
