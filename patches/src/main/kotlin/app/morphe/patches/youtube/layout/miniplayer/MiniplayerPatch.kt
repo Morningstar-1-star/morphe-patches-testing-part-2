@@ -150,6 +150,7 @@ val miniplayerPatch = patch(
         if (!is_21_29_or_greater) {
             preferences += SwitchPreference("morphe_miniplayer_hide_overlay_buttons")
         }
+        preferences += SwitchPreference("morphe_miniplayer_top_left_play_pause", summary = true)
         if (!is_21_32_or_greater) {
             preferences += TextPreference("morphe_miniplayer_width_dip", inputType = InputType.NUMBER)
         }
@@ -725,6 +726,9 @@ val miniplayerPatch = patch(
         )
         if (!is_21_29_or_greater) {
             fingerprints += MiniplayerModernOverlayViewFingerprint to "adjustMiniplayerOpacity"
+        }
+        if (is_21_29_or_greater && !is_21_30_or_greater) {
+            fingerprints += MiniplayerModernOverlayInflationFingerprint to "bindRestoredMiniplayerOverlay"
         }
         fingerprints.forEach { (fingerprint, methodName) ->
             fingerprint.method.apply {

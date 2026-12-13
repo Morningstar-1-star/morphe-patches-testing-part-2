@@ -41,6 +41,7 @@ import app.morphe.extension.shared.settings.preference.SeekBarPreference;
 import app.morphe.extension.shared.ui.Dim;
 import app.morphe.extension.youtube.patches.playback.PlaybackSessionPatch;
 import app.morphe.extension.youtube.patches.playback.RestoredMiniplayerControls;
+import app.morphe.extension.youtube.patches.playback.TopLeftMiniplayerPlayPause;
 import app.morphe.extension.youtube.settings.Settings;
 import app.morphe.extension.youtube.shared.PlayerType;
 
@@ -210,6 +211,10 @@ public final class MiniplayerPatch {
             Settings.MINIPLAYER_HIDE_OVERLAY_BUTTONS.get()
                     && Settings.MINIPLAYER_HIDE_OVERLAY_BUTTONS.isAvailable();
 
+    private static final boolean TOP_LEFT_PLAY_PAUSE_ENABLED =
+            CURRENT_TYPE == MODERN_4 && !HIDE_OVERLAY_BUTTONS_ENABLED
+                    && Settings.MINIPLAYER_TOP_LEFT_PLAY_PAUSE.get();
+
     private static final boolean MINIPLAYER_ROUNDED_CORNERS_ENABLED =
             CURRENT_TYPE.isModern() && !Settings.MINIPLAYER_DISABLE_ROUNDED_CORNERS.get()
                     && !(MINIMAL_BAR_SELECTED && Settings.MINIPLAYER_DOCKED.get());
@@ -238,6 +243,8 @@ public final class MiniplayerPatch {
 
     private static final int MODERN_OVERLAY_ACTION_BUTTON_ID =
             ResourceUtils.getIdIdentifier("modern_miniplayer_overlay_action_button");
+    private static final int MODERN_CLOSE_BUTTON_ID =
+            ResourceUtils.getIdIdentifier("modern_miniplayer_close");
 
     /**
      * Everything about dragging the miniplayer around, which a docked bar does not do.
@@ -510,6 +517,22 @@ public final class MiniplayerPatch {
             return List.of(
                     Settings.MINIPLAYER_TYPE,
                     Settings.MINIPLAYER_DISABLE_DRAG_AND_DROP
+            );
+        }
+    }
+
+    public static final class MiniplayerTopLeftPlayPauseAvailability implements Setting.Availability {
+        @Override
+        public boolean isAvailable() {
+            MiniplayerType type = Settings.MINIPLAYER_TYPE.get();
+            return type == MODERN_4 && !Settings.MINIPLAYER_HIDE_OVERLAY_BUTTONS.get();
+        }
+
+        @Override
+        public List<Setting<?>> getParentSettings() {
+            return List.of(
+                    Settings.MINIPLAYER_TYPE,
+                    Settings.MINIPLAYER_HIDE_OVERLAY_BUTTONS
             );
         }
     }
@@ -940,6 +963,9 @@ public final class MiniplayerPatch {
      */
     public static void hideMiniplayerExpandClose(View view) {
         MinimalMiniplayerPatch.setModernOverlayButton(view);
+        if (TOP_LEFT_PLAY_PAUSE_ENABLED && view.getId() == MODERN_CLOSE_BUTTON_ID) {
+            TopLeftMiniplayerPlayPause.updateCloseButton(view);
+        }
         Utils.hideViewByRemovingFromParentUnderCondition(HIDE_OVERLAY_BUTTONS_ENABLED, view);
     }
 
@@ -948,6 +974,9 @@ public final class MiniplayerPatch {
      */
     public static void hideMiniplayerActionButton(View view) {
         MinimalMiniplayerPatch.setModernOverlayButton(view);
+        if (TOP_LEFT_PLAY_PAUSE_ENABLED) {
+            TopLeftMiniplayerPlayPause.bind(null, view, null);
+        }
         if (showRestoredMiniplayerActionButton()) {
             RestoredMiniplayerControls.bind(view);
         }
@@ -959,9 +988,14 @@ public final class MiniplayerPatch {
 
     /** Injection point for the freshly inflated floating miniplayer overlay. */
     public static void bindRestoredMiniplayerOverlay(View overlay) {
-        if (!showRestoredMiniplayerActionButton()) return;
-
         try {
+            if (TOP_LEFT_PLAY_PAUSE_ENABLED) {
+                View action = overlay.findViewById(MODERN_OVERLAY_ACTION_BUTTON_ID);
+                View close = overlay.findViewById(MODERN_CLOSE_BUTTON_ID);
+                TopLeftMiniplayerPlayPause.bind(overlay, action, close);
+            }
+            if (!showRestoredMiniplayerActionButton()) return;
+
             View action = overlay.findViewById(MODERN_OVERLAY_ACTION_BUTTON_ID);
             if (action != null) RestoredMiniplayerControls.bind(action);
         } catch (Exception ex) {
