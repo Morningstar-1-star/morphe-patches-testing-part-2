@@ -308,14 +308,29 @@ public final class CommentRepliesSheet {
             if (window != null) {
                 window.setBackgroundDrawable(new ColorDrawable(ThemeUtils.getDialogBackgroundColor()));
             }
+            webDialog.setOnDismissListener(d -> {
+                try {
+                    webView.stopLoading();
+                    webView.setWebViewClient(new WebViewClient());
+                    if (webView.getParent() instanceof ViewGroup parent) {
+                        parent.removeView(webView);
+                    }
+                    webView.destroy();
+                } catch (Exception ignored) {
+                }
+            });
             webDialog.show();
         } catch (Exception ex) {
             Logger.printException(() -> "showMyCommentsWebDialog failure", ex);
-            Intent fallback = new Intent(Intent.ACTION_VIEW, Uri.parse(GOOGLE_YT_COMMENTS_URL));
-            if (!(context instanceof Activity)) {
-                fallback.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            try {
+                Intent fallback = new Intent(Intent.ACTION_VIEW, Uri.parse(GOOGLE_YT_COMMENTS_URL));
+                if (!(context instanceof Activity)) {
+                    fallback.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                }
+                context.startActivity(fallback);
+            } catch (Exception fallbackEx) {
+                Logger.printException(() -> "Fallback browser launch failed", fallbackEx);
             }
-            context.startActivity(fallback);
         }
     }
 

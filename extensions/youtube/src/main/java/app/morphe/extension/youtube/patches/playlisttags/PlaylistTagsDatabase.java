@@ -404,8 +404,6 @@ public final class PlaylistTagsDatabase extends SQLiteOpenHelper {
                     )
                     """);
             reclassifyAllVideos(db);
-        } else if (oldVersion < 2) {
-            reclassifyAllVideos(db);
         }
     }
 

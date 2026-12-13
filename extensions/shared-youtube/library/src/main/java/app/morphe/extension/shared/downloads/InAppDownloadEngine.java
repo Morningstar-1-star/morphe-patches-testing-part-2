@@ -719,8 +719,11 @@ public final class InAppDownloadEngine {
             throw new IOException("Missing progressive download part file");
         }
         byte[] buf = new byte[IO_BUFFER_SIZE];
+        // Duplicate FD so closing the stream does not close the caller's ParcelFileDescriptor
+        // (avoids Android 11+ fdsan SIGABRT when handle.finish() closes the original descriptor).
         try (FileInputStream in = new FileInputStream(sourcePath);
-             FileOutputStream out = new FileOutputStream(descriptor.getFileDescriptor())) {
+             ParcelFileDescriptor dup = ParcelFileDescriptor.dup(descriptor.getFileDescriptor());
+             FileOutputStream out = new ParcelFileDescriptor.AutoCloseOutputStream(dup)) {
             int n;
             while ((n = in.read(buf)) != -1) {
                 if (isPauseOrCancelRequested(taskId)) {

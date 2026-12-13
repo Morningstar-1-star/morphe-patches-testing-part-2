@@ -12,7 +12,10 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
+import android.os.SystemClock;
+
 import app.morphe.extension.shared.Logger;
+import app.morphe.extension.shared.Utils;
 import app.morphe.extension.shared.patches.components.BufferAsciiStrings;
 import app.morphe.extension.shared.patches.components.BufferPhraseFilter;
 import app.morphe.extension.shared.patches.components.ContextInterface;
@@ -54,6 +57,11 @@ public final class WatchedAndDedupFilter extends Filter {
             "playlist_video_item"
     );
 
+    private static final long HOME_DEDUP_WINDOW_MS = 120_000L;
+    private static volatile long lastHomeResetMs;
+    @Nullable
+    private static volatile NavigationBar.NavigationButton lastNavButton;
+
     private static final Map<String, String> HOME_SEEN_PATHS =
             Collections.synchronizedMap(new LinkedHashMap<>(128, 0.75f, true) {
                 @Override
@@ -90,14 +98,16 @@ public final class WatchedAndDedupFilter extends Filter {
                               StringFilterGroup matchedGroup,
                               FilterContentType contentType,
                               int contentIndex) {
-        if (contentIndex != 0 && matchedGroup == feedCardGroup) {
+        // Only inspect the exact root of a feed item (identifier|hash|CellType|).
+        // Checking descendant sub-components causes a card to collide with its own children
+        // and blank out the entire Home feed.
+        if (matchedGroup == feedCardGroup && (contentIndex != 0 || !Utils.endsWith(path, "|CellType|"))) {
+            return false;
+        }
+        if (matchedGroup == playlistItemGroup && !Utils.endsWith(path, "|CellType|")) {
             return false;
         }
         String pStr = path.toString();
-        if (pStr.contains("metadata.e") || pStr.contains("thumbnail.e")
-                || pStr.contains("avatar.e") || pStr.contains("overflow_button.e")) {
-            return false;
-        }
 
         final boolean checkTombstone = PlaylistOptimisticRemover.hasActiveTombstones();
         final boolean checkHomeWatched = Settings.WATCHED_HIDE_HOME_FEED.get();
@@ -126,6 +136,10 @@ public final class WatchedAndDedupFilter extends Filter {
 
         boolean inPlayer = PlayerType.getCurrent().isMaximizedOrFullscreen();
         NavigationBar.NavigationButton navBtn = NavigationBar.NavigationButton.getSelectedNavigationButton(contextInterface);
+        if (!inPlayer && navBtn != null && navBtn != NavigationBar.NavigationButton.HOME && lastNavButton != navBtn) {
+            HOME_SEEN_PATHS.clear();
+            lastNavButton = navBtn;
+        }
         boolean isHome = !inPlayer && (navBtn == null || navBtn == NavigationBar.NavigationButton.HOME);
 
         // 2. Hide Homepage videos already watched beyond the configured threshold (80/90/100%).
@@ -151,6 +165,12 @@ public final class WatchedAndDedupFilter extends Filter {
                 }
                 return isDuplicateOccurrence(RELATED_SEEN_PATHS, videoId, pStr);
             } else if (isHome) {
+                long now = SystemClock.elapsedRealtime();
+                if (lastNavButton != navBtn || (now - lastHomeResetMs) > HOME_DEDUP_WINDOW_MS) {
+                    HOME_SEEN_PATHS.clear();
+                    lastHomeResetMs = now;
+                }
+                lastNavButton = navBtn;
                 return isDuplicateOccurrence(HOME_SEEN_PATHS, videoId, pStr);
             }
         }

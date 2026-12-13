@@ -1855,11 +1855,11 @@ To show the \'Audio Track\' menu, change \'Spoof video streams\' to any client e
     <string name="morphe_night_mode_title">Enable night mode dimmer</string>
     <string name="morphe_night_mode_summary">Applies a zero-overhead pass-through dimmer to lower video brightness below system minimum</string>
     <string name="morphe_night_mode_intensity_title">Dim intensity</string>
-    <string name="morphe_night_mode_intensity_summary">How strongly night mode dims brightness (5% to 85%)</string>
+    <string name="morphe_night_mode_intensity_summary">How strongly night mode dims brightness (5%% to 85%%)</string>
     <string name="morphe_night_mode_warm_title">Warm night tint</string>
     <string name="morphe_night_mode_warm_summary">Adds a warm amber filter to soften blue light at night</string>
     <string name="morphe_night_mode_warmth_title">Warm color temperature</string>
-    <string name="morphe_night_mode_warmth_summary">Adjust warmth from subtle soft cream (10%) to deep amber (100%)</string>
+    <string name="morphe_night_mode_warmth_summary">Adjust warmth from subtle soft cream (10%%) to deep amber (100%%)</string>
     <string name="morphe_night_mode_player_only_title">Dim video player only</string>
     <string name="morphe_night_mode_player_only_summary">Limit the dimmer overlay strictly to the active video player so feeds, Library, and Downloads remain bright</string>
     <string name="morphe_seekbar_custom_color_title">Enable custom seekbar color</string>

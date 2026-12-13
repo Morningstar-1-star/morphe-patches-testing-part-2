@@ -22,7 +22,6 @@ import app.morphe.extension.shared.Logger;
 import app.morphe.extension.shared.settings.BooleanSetting;
 import app.morphe.extension.youtube.patches.VideoInformation;
 import app.morphe.extension.youtube.patches.playback.VideoProgressStore;
-import app.morphe.extension.youtube.patches.queue.QueuePrebufferController;
 import app.morphe.extension.youtube.shared.VideoState;
 import app.morphe.extension.youtube.videoplayer.LegacyPlayerControlButton;
 
@@ -258,7 +257,6 @@ public final class AddOnApi {
     public static void videoTimeChanged(long videoTime) {
         String vid = VideoInformation.getVideoId();
         long len = VideoInformation.getVideoLength();
-        QueuePrebufferController.onPlaybackProgress(vid, videoTime, len);
         VideoProgressStore.onPlaybackProgress(vid, videoTime, len);
         AddOnManager.ensureLoaded();
         for (LongConsumer listener : videoTimeListeners) {

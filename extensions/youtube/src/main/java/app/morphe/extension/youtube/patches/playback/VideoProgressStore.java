@@ -27,11 +27,13 @@ import app.morphe.extension.shared.Logger;
 import app.morphe.extension.shared.Utils;
 import app.morphe.extension.shared.innertube.utils.AuthUtils;
 import app.morphe.extension.youtube.patches.PlaylistOptimisticRemover;
+import app.morphe.extension.youtube.patches.VideoInformation;
 import app.morphe.extension.youtube.patches.playlisttags.PlaylistTagsDatabase;
 import app.morphe.extension.youtube.patches.utils.requests.EditPlaylistRequest;
 import app.morphe.extension.youtube.patches.utils.requests.GetPlaylistItemsRequest;
 import app.morphe.extension.youtube.settings.Settings;
 import app.morphe.extension.youtube.shared.ShortsPlayerState;
+import app.morphe.extension.youtube.shared.VideoState;
 
 /**
  * Tracks watched completion percentages (80% / 90% / 100%) per video across sessions,
@@ -61,6 +63,17 @@ public final class VideoProgressStore {
     private static volatile long lastRecordTickMs;
     @Nullable
     private static volatile String lastTickVideoId;
+
+    static {
+        VideoState.getOnChange().addObserver(state -> {
+            if (state == VideoState.ENDED) {
+                onVideoEnded(
+                        VideoInformation.getVideoId(),
+                        VideoInformation.getVideoLength()
+                );
+            }
+        });
+    }
 
     private VideoProgressStore() {
     }
@@ -160,11 +173,11 @@ public final class VideoProgressStore {
     }
 
     private static void maybeAutoCleanupPlaylists(String videoId) {
-        String cleanupKey = AccountSwitchPlaybackKeeper.getCurrentAccountKey() + "|" + videoId;
-        if (!CLEANED_THIS_SESSION.add(cleanupKey)) {
+        if (AuthUtils.isNotLoggedIn()) {
             return;
         }
-        if (AuthUtils.isNotLoggedIn()) {
+        String cleanupKey = AccountSwitchPlaybackKeeper.getCurrentAccountKey() + "|" + videoId;
+        if (!CLEANED_THIS_SESSION.add(cleanupKey)) {
             return;
         }
 
@@ -174,6 +187,9 @@ public final class VideoProgressStore {
         if (extra != null && !extra.trim().isEmpty()) {
             for (String raw : extra.split(",")) {
                 String clean = raw.trim();
+                if (clean.startsWith("VL") && clean.length() > 2) {
+                    clean = clean.substring(2);
+                }
                 if (!clean.isEmpty() && !targetPlaylists.contains(clean)) {
                     targetPlaylists.add(clean);
                 }
@@ -216,25 +232,27 @@ public final class VideoProgressStore {
         if (loaded) return;
         synchronized (VideoProgressStore.class) {
             if (loaded) return;
-            loaded = true;
             try {
                 Context ctx = Utils.getContext();
                 if (ctx == null) return;
                 SharedPreferences prefs = ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
                 String raw = prefs.getString(KEY_ITEMS, "");
-                if (raw == null || raw.isEmpty()) return;
-                JSONArray arr = new JSONArray(raw);
-                for (int i = 0; i < arr.length(); i++) {
-                    JSONObject o = arr.optJSONObject(i);
-                    if (o == null) continue;
-                    String id = o.optString("id");
-                    int pct = o.optInt("p", 0);
-                    if (!id.isEmpty() && pct >= 80) {
-                        PROGRESS_CACHE.put(id, pct);
+                if (raw != null && !raw.isEmpty()) {
+                    JSONArray arr = new JSONArray(raw);
+                    for (int i = 0; i < arr.length(); i++) {
+                        JSONObject o = arr.optJSONObject(i);
+                        if (o == null) continue;
+                        String id = o.optString("id");
+                        int pct = o.optInt("p", 0);
+                        if (!id.isEmpty() && pct >= 80) {
+                            PROGRESS_CACHE.put(id, pct);
+                        }
                     }
                 }
+                loaded = true;
             } catch (Exception ex) {
                 Logger.printException(() -> "VideoProgressStore load failed", ex);
+                loaded = true;
             }
         }
     }

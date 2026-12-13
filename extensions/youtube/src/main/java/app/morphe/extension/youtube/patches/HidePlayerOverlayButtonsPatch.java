@@ -28,7 +28,6 @@ import app.morphe.extension.shared.ResourceType;
 import app.morphe.extension.shared.ResourceUtils;
 import app.morphe.extension.shared.Utils;
 import app.morphe.extension.shared.settings.preference.SeekBarPreference;
-import app.morphe.extension.youtube.patches.playback.VideoProgressStore;
 import app.morphe.extension.youtube.settings.Settings;
 import app.morphe.extension.youtube.shared.PlayerType;
 import app.morphe.extension.youtube.shared.VideoState;
@@ -53,10 +52,6 @@ public final class HidePlayerOverlayButtonsPatch {
     static {
         VideoState.getOnChange().addObserver(state -> {
             if (state == VideoState.ENDED) {
-                VideoProgressStore.onVideoEnded(
-                        VideoInformation.getVideoId(),
-                        VideoInformation.getVideoLength()
-                );
                 if (!Settings.HIDE_COLLAPSE_BUTTON.get()
                         && Settings.SHOW_COLLAPSE_ON_VIDEO_END.get()) {
                     Utils.runOnMainThreadNowOrLater(HidePlayerOverlayButtonsPatch::ensureCollapseButtonVisibleOnEnd);

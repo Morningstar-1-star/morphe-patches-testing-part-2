@@ -56,8 +56,11 @@ public final class PlaylistOptimisticRemover {
     public static void markRemovedSilently(@Nullable String playlistId, String videoId) {
         if (videoId == null || videoId.isEmpty()) return;
         long expiry = SystemClock.elapsedRealtime() + TOMBSTONE_TTL_MS;
-        REMOVED_TOMBSTONES.put(key(playlistId, videoId), expiry);
-        REMOVED_TOMBSTONES.put(key("*", videoId), expiry);
+        if (playlistId != null && !playlistId.isEmpty()) {
+            REMOVED_TOMBSTONES.put(key(playlistId, videoId), expiry);
+        } else {
+            REMOVED_TOMBSTONES.put(key("*", videoId), expiry);
+        }
     }
 
     public static void recordSwipeRemoved(@Nullable String playlistId, @Nullable String videoId) {

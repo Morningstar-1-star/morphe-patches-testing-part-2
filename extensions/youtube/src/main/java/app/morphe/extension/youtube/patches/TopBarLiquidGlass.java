@@ -79,7 +79,7 @@ public final class TopBarLiquidGlass {
      * Attaches upper-bar &amp; filter-chip Liquid Glass styling when {@link Settings#TOP_BAR_LIQUID_GLASS} is enabled.
      */
     public static void attach(@Nullable FrameLayout toolbarContainer) {
-        if (toolbarContainer == null) {
+        if (toolbarContainer == null || !Settings.TOP_BAR_LIQUID_GLASS.get()) {
             return;
         }
         try {
@@ -152,6 +152,10 @@ public final class TopBarLiquidGlass {
 
                 @Override
                 public void onViewDetachedFromWindow(@NonNull View v) {
+                    android.view.ViewTreeObserver observer = toolbarContainer.getViewTreeObserver();
+                    if (observer.isAlive()) {
+                        observer.removeOnPreDrawListener(preDraw);
+                    }
                     ATTACHED_TOOLBARS.remove(toolbarContainer);
                     ORIGINAL_BACKGROUNDS.remove(toolbarContainer);
                 }

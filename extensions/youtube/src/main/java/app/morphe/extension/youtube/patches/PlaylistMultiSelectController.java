@@ -10,8 +10,13 @@ import static app.morphe.extension.shared.StringRef.str;
 
 import android.app.Activity;
 import android.content.Context;
+import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.ColorFilter;
+import android.graphics.Paint;
+import android.graphics.PixelFormat;
 import android.graphics.Typeface;
+import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.util.Pair;
 import android.view.Gravity;
@@ -55,7 +60,6 @@ import app.morphe.extension.youtube.patches.utils.requests.GetPlaylistsRequest;
  */
 public final class PlaylistMultiSelectController {
 
-    private static final String BADGE_TAG = "morphe_playlist_multiselect_badge";
     private static final String BAR_TAG = "morphe_playlist_multiselect_bar";
 
     private static volatile boolean active;
@@ -63,6 +67,8 @@ public final class PlaylistMultiSelectController {
     private static volatile String activePlaylistId;
     private static final Set<String> SELECTED_IDS = Collections.synchronizedSet(new LinkedHashSet<>());
     private static final Map<ComponentHost, String> HOST_VIDEOS =
+            Collections.synchronizedMap(new WeakHashMap<>());
+    private static final Map<ComponentHost, CheckboxOverlayDrawable> HOST_BADGES =
             Collections.synchronizedMap(new WeakHashMap<>());
     private static WeakReference<TextView> countLabelRef = new WeakReference<>(null);
     private static WeakReference<TextView> deleteBtnRef = new WeakReference<>(null);
@@ -106,11 +112,16 @@ public final class PlaylistMultiSelectController {
 
     public static void syncCardOverlay(@Nullable ComponentHost host, @Nullable String videoId) {
         if (host == null) return;
+        // Restore recycled ViewHolder visibility if this host was previously collapsed by swipe-delete
+        // and is now bound to a different non-removed video.
+        if (host.getVisibility() == View.GONE && (videoId == null
+                || !PlaylistOptimisticRemover.isOptimisticallyRemoved(PlaylistPatch.getActivePlaylistId(), videoId))) {
+            host.setVisibility(View.VISIBLE);
+            host.setTranslationX(0f);
+            host.setAlpha(1f);
+        }
         if (!active || videoId == null || videoId.isEmpty() || !PlaylistPatch.isPlaylistShown()) {
-            View stale = host.findViewWithTag(BADGE_TAG);
-            if (stale != null) {
-                stale.setVisibility(View.GONE);
-            }
+            removeBadgeOverlay(host);
             HOST_VIDEOS.remove(host);
             return;
         }
@@ -121,24 +132,25 @@ public final class PlaylistMultiSelectController {
     public static void exit() {
         active = false;
         SELECTED_IDS.clear();
-        synchronized (HOST_VIDEOS) {
-            for (ComponentHost host : new ArrayList<>(HOST_VIDEOS.keySet())) {
+        Utils.runOnMainThreadNowOrLater(() -> {
+            List<ComponentHost> hosts;
+            synchronized (HOST_VIDEOS) {
+                hosts = new ArrayList<>(HOST_VIDEOS.keySet());
+                HOST_VIDEOS.clear();
+            }
+            for (ComponentHost host : hosts) {
                 if (host != null) {
-                    View badge = host.findViewWithTag(BADGE_TAG);
-                    if (badge != null) {
-                        badge.setVisibility(View.GONE);
-                    }
+                    removeBadgeOverlay(host);
                 }
             }
-            HOST_VIDEOS.clear();
-        }
-        LinearLayout bar = barRef.get();
-        if (bar != null && bar.getParent() instanceof ViewGroup parent) {
-            parent.removeView(bar);
-        }
-        barRef.clear();
-        countLabelRef.clear();
-        deleteBtnRef.clear();
+            LinearLayout bar = barRef.get();
+            if (bar != null && bar.getParent() instanceof ViewGroup parent) {
+                parent.removeView(bar);
+            }
+            barRef.clear();
+            countLabelRef.clear();
+            deleteBtnRef.clear();
+        });
     }
 
     private static void toggleSelection(ComponentHost host, String videoId) {
@@ -152,50 +164,101 @@ public final class PlaylistMultiSelectController {
         updateActionBarCounts();
     }
 
+    private static void removeBadgeOverlay(ComponentHost host) {
+        CheckboxOverlayDrawable existing = HOST_BADGES.remove(host);
+        if (existing != null) {
+            try {
+                host.getOverlay().remove(existing);
+                host.invalidate();
+            } catch (Exception ignored) {
+            }
+        }
+    }
+
+    /**
+     * Draws the selection checkbox via {@link View#getOverlay()} instead of {@code host.addView(...)},
+     * because Litho's {@link ComponentHost#addView} unconditionally throws {@link UnsupportedOperationException}.
+     */
     private static void attachOrUpdateBadge(ComponentHost host, boolean checked) {
         if (!host.isAttachedToWindow()) {
             return;
         }
-        View existing = host.findViewWithTag(BADGE_TAG);
-        TextView badge;
-        if (existing instanceof TextView tv) {
-            badge = tv;
-        } else {
-            badge = new TextView(host.getContext());
-            badge.setTag(BADGE_TAG);
-            badge.setGravity(Gravity.CENTER);
-            badge.setTextSize(13);
-            badge.setTypeface(Typeface.DEFAULT_BOLD);
-            int size = Dim.dp(24);
-            int left = Dim.dp(6);
-            int top = Dim.dp(6);
-            badge.layout(left, top, left + size, top + size);
-            ViewGroup.LayoutParams lp = new ViewGroup.LayoutParams(size, size);
-            badge.setLayoutParams(lp);
-            host.addView(badge, lp);
-        }
-        badge.setVisibility(View.VISIBLE);
         int size = Dim.dp(24);
         int left = Dim.dp(6);
         int top = Dim.dp(6);
-        badge.measure(View.MeasureSpec.makeMeasureSpec(size, View.MeasureSpec.EXACTLY),
-                View.MeasureSpec.makeMeasureSpec(size, View.MeasureSpec.EXACTLY));
-        badge.layout(left, top, left + size, top + size);
-
-        GradientDrawable circle = new GradientDrawable();
-        circle.setShape(GradientDrawable.OVAL);
-        if (checked) {
-            circle.setColor(ThemeUtils.getOkButtonBackgroundColor());
-            circle.setStroke(Dim.dp(2), Color.WHITE);
-            badge.setText("✓");
-            badge.setTextColor(ThemeUtils.getOkButtonTextColor());
-        } else {
-            circle.setColor(0x99000000);
-            circle.setStroke(Dim.dp(2), 0xCCFFFFFF);
-            badge.setText("");
+        CheckboxOverlayDrawable badge = HOST_BADGES.get(host);
+        if (badge == null) {
+            badge = new CheckboxOverlayDrawable();
+            HOST_BADGES.put(host, badge);
+            host.getOverlay().add(badge);
         }
-        badge.setBackground(circle);
-        badge.bringToFront();
+        badge.setBounds(left, top, left + size, top + size);
+        badge.setChecked(checked);
+        host.invalidate();
+    }
+
+    private static final class CheckboxOverlayDrawable extends Drawable {
+        private final Paint fillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint strokePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint textPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private boolean checked;
+
+        CheckboxOverlayDrawable() {
+            fillPaint.setStyle(Paint.Style.FILL);
+            strokePaint.setStyle(Paint.Style.STROKE);
+            strokePaint.setStrokeWidth(Dim.dp(2));
+            textPaint.setTextAlign(Paint.Align.CENTER);
+            textPaint.setTypeface(Typeface.DEFAULT_BOLD);
+            textPaint.setTextSize(Dim.dp(13));
+        }
+
+        void setChecked(boolean checked) {
+            this.checked = checked;
+            invalidateSelf();
+        }
+
+        @Override
+        public void draw(Canvas canvas) {
+            android.graphics.Rect b = getBounds();
+            if (b.isEmpty()) return;
+            float cx = b.exactCenterX();
+            float cy = b.exactCenterY();
+            float r = Math.min(b.width(), b.height()) / 2f - strokePaint.getStrokeWidth() / 2f;
+            if (checked) {
+                fillPaint.setColor(ThemeUtils.getOkButtonBackgroundColor());
+                strokePaint.setColor(Color.WHITE);
+                textPaint.setColor(ThemeUtils.getOkButtonTextColor());
+            } else {
+                fillPaint.setColor(0x99000000);
+                strokePaint.setColor(0xCCFFFFFF);
+            }
+            canvas.drawCircle(cx, cy, r, fillPaint);
+            canvas.drawCircle(cx, cy, r, strokePaint);
+            if (checked) {
+                Paint.FontMetrics fm = textPaint.getFontMetrics();
+                float textY = cy - (fm.ascent + fm.descent) / 2f;
+                canvas.drawText("✓", cx, textY, textPaint);
+            }
+        }
+
+        @Override
+        public void setAlpha(int alpha) {
+            fillPaint.setAlpha(alpha);
+            strokePaint.setAlpha(alpha);
+            textPaint.setAlpha(alpha);
+        }
+
+        @Override
+        public void setColorFilter(@Nullable ColorFilter colorFilter) {
+            fillPaint.setColorFilter(colorFilter);
+            strokePaint.setColorFilter(colorFilter);
+            textPaint.setColorFilter(colorFilter);
+        }
+
+        @Override
+        public int getOpacity() {
+            return PixelFormat.TRANSLUCENT;
+        }
     }
 
     private static void refreshAllVisibleBadges() {

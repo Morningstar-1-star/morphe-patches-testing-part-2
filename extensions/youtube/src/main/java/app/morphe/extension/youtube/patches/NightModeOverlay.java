@@ -194,13 +194,17 @@ public final class NightModeOverlay {
             @Override
             public void onActivityStarted(@NonNull Activity a) {
                 currentActivity = new WeakReference<>(a);
-                applyToActivity(a);
+                if (Settings.NIGHT_MODE.get() || !SCRIMS.isEmpty()) {
+                    applyToActivity(a);
+                }
             }
 
             @Override
             public void onActivityResumed(@NonNull Activity a) {
                 currentActivity = new WeakReference<>(a);
-                applyToActivity(a);
+                if (Settings.NIGHT_MODE.get() || !SCRIMS.isEmpty()) {
+                    applyToActivity(a);
+                }
             }
 
             @Override
@@ -269,8 +273,10 @@ public final class NightModeOverlay {
         if (!show) {
             if (scrim != null) {
                 scrim.setVisibility(View.GONE);
+                SCRIMS.put(activity, new WeakReference<>(scrim));
+            } else {
+                SCRIMS.remove(activity);
             }
-            SCRIMS.put(activity, new WeakReference<>(scrim));
             return;
         }
 

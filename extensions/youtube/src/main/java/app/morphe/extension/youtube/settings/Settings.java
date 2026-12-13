@@ -252,7 +252,7 @@ public class Settings extends SharedYouTubeSettings {
     public static final StringSetting WATCHED_HIDE_HOME_THRESHOLD = new StringSetting("morphe_watched_hide_home_threshold", "90", parent(WATCHED_HIDE_HOME_FEED));
     public static final BooleanSetting WATCHED_CLEANUP_WATCH_LATER = new BooleanSetting("morphe_watched_cleanup_watch_later", FALSE);
     public static final StringSetting WATCHED_CLEANUP_THRESHOLD = new StringSetting("morphe_watched_cleanup_threshold", "90", parent(WATCHED_CLEANUP_WATCH_LATER));
-    public static final StringSetting WATCHED_CLEANUP_PLAYLIST_IDS = new StringSetting("morphe_watched_cleanup_playlist_ids", "", false, false);
+    public static final StringSetting WATCHED_CLEANUP_PLAYLIST_IDS = new StringSetting("morphe_watched_cleanup_playlist_ids", "", parent(WATCHED_CLEANUP_WATCH_LATER));
     public static final BooleanSetting PLAYLIST_LONG_PRESS_SELECT = new BooleanSetting("morphe_playlist_long_press_select", TRUE);
     public static final BooleanSetting PLAYLIST_FAST_SWIPE_DELETE = new BooleanSetting("morphe_playlist_fast_swipe_delete", TRUE);
     public static final BooleanSetting DEDUP_RECOMMENDATIONS = new BooleanSetting("morphe_dedup_recommendations", FALSE);

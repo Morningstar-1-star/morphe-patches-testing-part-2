@@ -1003,6 +1003,7 @@ public final class OfflineVideoExporter {
             ByteBuffer buffer = ByteBuffer.allocate(SAMPLE_BUFFER_SIZE);
             MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
             long originUs = -1L;
+            int writtenSamples = 0;
             while (true) {
                 int next = -1;
                 long nextTime = Long.MAX_VALUE;
@@ -1031,10 +1032,14 @@ public final class OfflineVideoExporter {
                 final boolean keyFrame = (extractor.getSampleFlags() & MediaExtractor.SAMPLE_FLAG_SYNC) != 0;
                 info.set(0, size, outTimeUs, keyFrame ? MediaCodec.BUFFER_FLAG_KEY_FRAME : 0);
                 muxer.writeSampleData(tracks[next], buffer, info);
+                writtenSamples++;
                 extractor.advance();
                 listener.onSample();
             }
 
+            if (writtenSamples == 0) {
+                throw new IOException("No media samples found in selected clip range");
+            }
             muxer.stop();
         } finally {
             muxer.release();
@@ -1043,7 +1048,8 @@ public final class OfflineVideoExporter {
 
     private static void copy(StreamSource source, ParcelFileDescriptor descriptor,
                              ExportNotification notification) throws IOException {
-        try (OutputStream output = new FileOutputStream(descriptor.getFileDescriptor())) {
+        try (ParcelFileDescriptor dup = ParcelFileDescriptor.dup(descriptor.getFileDescriptor());
+             OutputStream output = new ParcelFileDescriptor.AutoCloseOutputStream(dup)) {
             byte[] buffer = new byte[COPY_BUFFER_SIZE];
             long position = 0;
             int read;

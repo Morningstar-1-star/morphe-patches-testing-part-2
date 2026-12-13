@@ -321,9 +321,17 @@ public final class DownloadManagerSheet implements DownloadRepository.Listener {
             return;
         }
         try {
-            Intent viewIntent = new Intent(Intent.ACTION_VIEW)
-                    .setDataAndType(Uri.parse(task.outputUriString), task.mimeType)
-                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
+            Uri uri = Uri.parse(task.outputUriString);
+            Intent viewIntent;
+            if ("file".equalsIgnoreCase(uri.getScheme())) {
+                // Direct file:// URIs throw FileUriExposedException on Android 7+.
+                viewIntent = new Intent(android.app.DownloadManager.ACTION_VIEW_DOWNLOADS)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            } else {
+                viewIntent = new Intent(Intent.ACTION_VIEW)
+                        .setDataAndType(uri, task.mimeType)
+                        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
+            }
             activity.startActivity(viewIntent);
         } catch (ActivityNotFoundException ex) {
             Utils.showToastShort("No media player app found for " + task.mimeType);
@@ -345,8 +353,9 @@ public final class DownloadManagerSheet implements DownloadRepository.Listener {
         }
         Utils.runOnBackgroundThread(() -> {
             Bitmap bmp = null;
+            HttpURLConnection conn = null;
             try {
-                HttpURLConnection conn = (HttpURLConnection) new URL(url).openConnection();
+                conn = (HttpURLConnection) new URL(url).openConnection();
                 conn.setConnectTimeout(8_000);
                 conn.setReadTimeout(8_000);
                 if (conn.getResponseCode() == 200) {
@@ -356,9 +365,11 @@ public final class DownloadManagerSheet implements DownloadRepository.Listener {
                         bmp = BitmapFactory.decodeStream(in, null, opts);
                     }
                 }
-                conn.disconnect();
             } catch (Exception ignored) {
             } finally {
+                if (conn != null) {
+                    conn.disconnect();
+                }
                 loadingThumbnails.remove(url);
             }
             if (bmp != null) {

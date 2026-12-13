@@ -380,11 +380,10 @@ public final class LandscapeRelatedMenuHelper {
             if (parentClass.contains("RecyclerView") || parentClass.contains("HorizontalScrollView")) {
                 return current;
             }
+            current = group;
             if (group.getWidth() >= 100 * density && group.getHeight() < screenHeight * 0.7f
                     && depth >= 1) {
-                current = group;
-            } else {
-                current = group;
+                return current;
             }
         }
         return current != titleView ? current : null;
@@ -504,14 +503,14 @@ public final class LandscapeRelatedMenuHelper {
                 } else {
                     String err = request.getLastError();
                     msg = (err == null || err.isEmpty())
-                            ? str("morphe_save_to_watch_later_failed")
+                            ? str("morphe_save_to_watch_later_error_toast")
                             : err;
                 }
                 Utils.runOnMainThread(() -> Utils.showToastShort(msg));
             } catch (Exception ex) {
                 Logger.printException(() -> "saveToWatchLaterAsync failure", ex);
                 Utils.runOnMainThread(() ->
-                        Utils.showToastShort(str("morphe_save_to_watch_later_failed")));
+                        Utils.showToastShort(str("morphe_save_to_watch_later_error_toast")));
             }
         });
     }

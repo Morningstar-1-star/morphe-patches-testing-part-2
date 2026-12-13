@@ -179,7 +179,7 @@ public final class CommentTagsSheet {
         }
 
         if (currentPanelFilter != null && !currentPanelFilter.isEmpty()) {
-            TextView clearPanelBtn = createPill(str("morphe_comment_search_clear"), false);
+            TextView clearPanelBtn = createPill(str("morphe_settings_clear"), false);
             clearPanelBtn.setOnClickListener(v -> {
                 dismissSheet();
                 onApplyPanelFilter.accept("");

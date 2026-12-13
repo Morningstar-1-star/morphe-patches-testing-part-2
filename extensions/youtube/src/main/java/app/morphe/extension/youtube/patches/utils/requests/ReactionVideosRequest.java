@@ -27,7 +27,6 @@ import java.util.Set;
 
 import app.morphe.extension.shared.Logger;
 import app.morphe.extension.shared.Utils;
-import app.morphe.extension.shared.innertube.utils.AuthUtils;
 import app.morphe.extension.shared.requests.Requester;
 import app.morphe.extension.shared.requests.Route;
 
@@ -100,14 +99,15 @@ public final class ReactionVideosRequest {
         String cleanedQuery = cleanSearchQuery(originalTitle) + " reaction";
         List<ReactionVideo> candidates = new ArrayList<>();
         Set<String> seenIds = new HashSet<>();
+        HttpURLConnection conn = null;
         try {
             byte[] body = createSearchBody(cleanedQuery);
-            Map<String, String> headers = AuthUtils.isNotLoggedIn()
-                    ? Collections.emptyMap()
-                    : AuthUtils.getRequestHeader();
-            HttpURLConnection conn = PlaylistRoutes.getConnection(SEARCH_ROUTE, headers);
+            // Public search using WEB client context should not attach ANDROID OAuth headers.
+            conn = PlaylistRoutes.getConnection(SEARCH_ROUTE, Collections.emptyMap());
             conn.setFixedLengthStreamingMode(body.length);
-            conn.getOutputStream().write(body);
+            try (java.io.OutputStream out = conn.getOutputStream()) {
+                out.write(body);
+            }
             if (conn.getResponseCode() == Requester.HTTP_STATUS_CODE_SUCCESS) {
                 JSONObject json = Requester.parseJSONObject(conn);
                 if (json != null) {
@@ -118,6 +118,10 @@ public final class ReactionVideosRequest {
             Logger.printDebug(() -> "ReactionVideosRequest network error: " + ex.getMessage());
         } catch (Exception ex) {
             Logger.printException(() -> "ReactionVideosRequest failed", ex);
+        } finally {
+            if (conn != null) {
+                conn.disconnect();
+            }
         }
 
         List<ReactionVideo> filtered = filterAndRank(

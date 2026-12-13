@@ -164,6 +164,24 @@ public final class PlaylistPatch {
                         row.setVisibility(View.GONE);
                         row.setTranslationX(0f);
                         row.setAlpha(1f);
+                        // Ensure recycled ViewHolder restores visibility once detached from window.
+                        row.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
+                            @Override
+                            public void onViewAttachedToWindow(View v) {
+                                v.setVisibility(View.VISIBLE);
+                                v.setTranslationX(0f);
+                                v.setAlpha(1f);
+                                v.removeOnAttachStateChangeListener(this);
+                            }
+
+                            @Override
+                            public void onViewDetachedFromWindow(View v) {
+                                v.setVisibility(View.VISIBLE);
+                                v.setTranslationX(0f);
+                                v.setAlpha(1f);
+                                v.removeOnAttachStateChangeListener(this);
+                            }
+                        });
                     })
                     .start();
         } catch (Exception ex) {

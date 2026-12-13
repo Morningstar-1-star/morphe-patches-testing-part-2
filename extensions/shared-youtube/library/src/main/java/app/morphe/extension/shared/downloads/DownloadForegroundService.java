@@ -50,6 +50,7 @@ public final class DownloadForegroundService extends Service {
     @Nullable
     private volatile String activeTaskId;
     private volatile long lastNotifyMs;
+    private volatile int lastStartId;
 
     public static void startQueue(Context context) {
         Intent intent = new Intent(context.getApplicationContext(), DownloadForegroundService.class)
@@ -91,8 +92,12 @@ public final class DownloadForegroundService extends Service {
 
     @Override
     public int onStartCommand(@Nullable Intent intent, int flags, int startId) {
-        // Always satisfy startForeground contract immediately to prevent ANR/crash when backgrounded.
-        postForegroundNotification(buildIdleNotification());
+        lastStartId = startId;
+        // Satisfy startForeground contract safely on Android 14/15.
+        if (!postForegroundNotification(buildIdleNotification())) {
+            stopSelf(startId);
+            return START_NOT_STICKY;
+        }
 
         String action = intent != null ? intent.getAction() : ACTION_START;
         String targetId = intent != null ? intent.getStringExtra(EXTRA_TASK_ID) : null;
@@ -104,7 +109,7 @@ public final class DownloadForegroundService extends Service {
         }
 
         drainQueueAsync();
-        return START_STICKY;
+        return START_NOT_STICKY;
     }
 
     @Nullable
@@ -157,9 +162,16 @@ public final class DownloadForegroundService extends Service {
                 }
             } finally {
                 activeTaskId = null;
+                final int stopId = lastStartId;
+                DownloadRepository repo = DownloadRepository.getInstance(this);
+                boolean hasMore = repo.getNextQueuedTask() != null;
                 loopRunning.set(false);
-                stopForeground(STOP_FOREGROUND_REMOVE);
-                stopSelf();
+                if (hasMore) {
+                    drainQueueAsync();
+                } else {
+                    stopForeground(STOP_FOREGROUND_REMOVE);
+                    stopSelf(stopId);
+                }
             }
         });
     }
@@ -174,11 +186,17 @@ public final class DownloadForegroundService extends Service {
         }
     }
 
-    private void postForegroundNotification(Notification notification) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC);
-        } else {
-            startForeground(NOTIFICATION_ID, notification);
+    private boolean postForegroundNotification(Notification notification) {
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC);
+            } else {
+                startForeground(NOTIFICATION_ID, notification);
+            }
+            return true;
+        } catch (Exception ex) {
+            Logger.printException(() -> "startForeground rejected", ex);
+            return false;
         }
     }
 
