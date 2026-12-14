@@ -55,6 +55,7 @@ import app.morphe.extension.youtube.innertube.ElementTexts.CommentData;
 import app.morphe.extension.youtube.innertube.ElementTexts.Element;
 import app.morphe.extension.youtube.innertube.ElementTexts.ElementModel;
 import app.morphe.extension.youtube.patches.VideoInformation;
+import app.morphe.extension.youtube.patches.comments.TimedCommentsSheet;
 import app.morphe.extension.youtube.patches.commenttags.CommentTagsIndex;
 import app.morphe.extension.youtube.patches.commenttags.CommentTagsSheet;
 import app.morphe.extension.youtube.patches.utils.FeedVideoCardsPatch;
@@ -87,6 +88,7 @@ public final class CommentsSearchFilter extends Filter {
 
     private static final String SEARCH_BUTTON_TAG = "morphe_comment_search_button";
     private static final String TAGS_BUTTON_TAG = "morphe_comment_tags_button";
+    private static final String TIMED_BUTTON_TAG = "morphe_timed_comments_button";
 
     /**
      * Start of the ids of the comments panels of videos, posts and Shorts.
@@ -694,6 +696,11 @@ public final class CommentsSearchFilter extends Filter {
         }
 
         updateTagsButton(header, searchButton, isCommentsPanel);
+        View anchorForTimed = header.findViewWithTag(TAGS_BUTTON_TAG);
+        if (anchorForTimed == null || anchorForTimed.getVisibility() != View.VISIBLE) {
+            anchorForTimed = searchButton;
+        }
+        updateTimedButton(header, anchorForTimed, isCommentsPanel);
     }
 
     @Nullable
@@ -807,6 +814,79 @@ public final class CommentsSearchFilter extends Filter {
         button.setOnClickListener(view -> openTagsSheet(view.getContext(), searchButton));
 
         header.addView(button, Math.max(header.indexOfChild(searchButton), 0), params);
+        return button;
+    }
+
+    private static void updateTimedButton(ViewGroup header, View anchorButton, boolean isCommentsPanel) {
+        View timedButton = header.findViewWithTag(TIMED_BUTTON_TAG);
+        if (!Settings.TIMED_COMMENTS_SHEET.get()) {
+            if (timedButton != null) {
+                timedButton.setVisibility(View.GONE);
+            }
+            return;
+        }
+
+        if (timedButton == null) {
+            timedButton = createTimedButton(header, anchorButton);
+            if (timedButton == null) {
+                return;
+            }
+        } else if (header instanceof RelativeLayout
+                && timedButton.getLayoutParams() instanceof RelativeLayout.LayoutParams rlp) {
+            if (anchorButton.getId() == View.NO_ID) {
+                anchorButton.setId(View.generateViewId());
+            }
+            rlp.addRule(RelativeLayout.START_OF, anchorButton.getId());
+        }
+
+        timedButton.setVisibility(isCommentsPanel ? View.VISIBLE : View.GONE);
+        if (isCommentsPanel && timedButton instanceof ViewGroup group
+                && group.getChildAt(0) instanceof ImageView iconView
+                && iconView.getDrawable() != null) {
+            iconView.getDrawable().setTint(ThemeUtils.getAppForegroundColor());
+        }
+    }
+
+    @Nullable
+    private static View createTimedButton(ViewGroup header, View anchorButton) {
+        Context context = header.getContext();
+        Drawable icon = ResourceUtils.getDrawable("morphe_timed_comments_button");
+        if (icon == null) {
+            Logger.printDebug(() -> "Timed comments drawable not found");
+            return null;
+        }
+
+        ViewGroup.LayoutParams params;
+        if (header instanceof LinearLayout) {
+            LinearLayout.LayoutParams linearParams = new LinearLayout.LayoutParams(Dim.dp48, Dim.dp48);
+            linearParams.gravity = Gravity.CENTER_VERTICAL;
+            params = linearParams;
+        } else if (header instanceof RelativeLayout) {
+            if (anchorButton.getId() == View.NO_ID) {
+                anchorButton.setId(View.generateViewId());
+            }
+            RelativeLayout.LayoutParams relativeParams = new RelativeLayout.LayoutParams(Dim.dp48, Dim.dp48);
+            relativeParams.addRule(RelativeLayout.START_OF, anchorButton.getId());
+            relativeParams.addRule(RelativeLayout.CENTER_VERTICAL);
+            params = relativeParams;
+        } else {
+            return null;
+        }
+
+        FrameLayout button = new FrameLayout(context);
+        button.setTag(TIMED_BUTTON_TAG);
+        button.setId(View.generateViewId());
+        button.setContentDescription(str("morphe_timed_comments_title"));
+        button.setClickable(true);
+        button.setFocusable(true);
+
+        ImageView iconView = new ImageView(context);
+        iconView.setImageDrawable(icon.mutate());
+        iconView.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        button.addView(iconView, new FrameLayout.LayoutParams(Dim.dp24, Dim.dp24, Gravity.CENTER));
+        button.setOnClickListener(view -> TimedCommentsSheet.show(view.getContext(), VideoInformation.getVideoId()));
+
+        header.addView(button, Math.max(header.indexOfChild(anchorButton), 0), params);
         return button;
     }
 

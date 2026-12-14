@@ -61,7 +61,8 @@ val commentSearchPatch = patch(
                         "morphe_comment_search_button.xml",
                         "morphe_comment_search_button_active.xml",
                         "morphe_comment_search_button_idle.xml",
-                        "morphe_comment_tags_button.xml"
+                        "morphe_comment_tags_button.xml",
+                        "morphe_timed_comments_button.xml"
                     )
                 )
             }
@@ -74,7 +75,8 @@ val commentSearchPatch = patch(
         PreferenceScreen.COMMENTS.addPreferences(
             SwitchPreference("morphe_comment_search", summary = true),
             SwitchPreference("morphe_comment_tags", summary = true),
-            SwitchPreference("morphe_comment_tags_auto_sync", summary = true)
+            SwitchPreference("morphe_comment_tags_auto_sync", summary = true),
+            SwitchPreference("morphe_timed_comments_sheet", summary = true)
         )
 
         addLithoFilter(EXTENSION_FILTER)

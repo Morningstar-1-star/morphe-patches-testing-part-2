@@ -124,6 +124,15 @@ Second \"item\" text"</string>
     <string name="morphe_comment_tags_no_matches">No loaded comments match this tag or query</string>
     <string name="morphe_comment_tags_copy">Copy comment</string>
     <string name="morphe_comment_tags_copied">Comment copied to clipboard</string>
+    <string name="morphe_timed_comments_sheet_title">Timed comments button</string>
+    <string name="morphe_timed_comments_sheet_summary_on">Show a clock button in the comments header to open live-synced timed comments with an interactive timeline seekbar.</string>
+    <string name="morphe_timed_comments_sheet_summary_off">Hide the timed comments button in the comments header.</string>
+    <string name="morphe_timed_comments_title">Timed comments</string>
+    <string name="morphe_timed_comments_live">Live sync • %1$s</string>
+    <string name="morphe_timed_comments_next_at">Next comment at %1$s</string>
+    <string name="morphe_timed_comments_resume_sync">Resume sync</string>
+    <string name="morphe_timed_comments_empty">No timestamped comments found for this video.</string>
+    <string name="morphe_timed_comments_error">Could not load timed comments right now.</string>
 
     <!-- interaction.continuewatching.disableContinueWatchingPromptPatch -->
     <string name="morphe_continue_watching_prompt_title">\'Continue watching?\' prompt</string>

@@ -26,9 +26,11 @@ import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Iterator;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
@@ -42,7 +44,65 @@ import app.morphe.extension.youtube.settings.Settings;
 /**
  * Fetches the public live chat or chat replay of a video, and its timed comments when they are shown.
  */
-final class YouTubeChatSource implements Runnable {
+public final class YouTubeChatSource implements Runnable {
+    @SuppressWarnings("ClassCanBeRecord")
+    public static final class TimedCommentsResult {
+        public final List<TimedComments.RichComment> comments;
+        public final long videoLengthMs;
+        @Nullable
+        public final String error;
+
+        public TimedCommentsResult(List<TimedComments.RichComment> comments, long videoLengthMs, @Nullable String error) {
+            this.comments = comments;
+            this.videoLengthMs = videoLengthMs;
+            this.error = error;
+        }
+    }
+
+    private static final Map<String, TimedCommentsResult> TIMED_SHEET_CACHE = Collections.synchronizedMap(
+            new LinkedHashMap<>(8, 0.75f, true) {
+                @Override
+                protected boolean removeEldestEntry(Map.Entry<String, TimedCommentsResult> eldest) {
+                    return size() > 5;
+                }
+            });
+
+    public static TimedCommentsResult fetchTimedComments(String videoId, int maxPages) {
+        if (videoId == null || videoId.isEmpty()) {
+            return new TimedCommentsResult(Collections.emptyList(), 0, "Missing video ID");
+        }
+        TimedCommentsResult cached = TIMED_SHEET_CACHE.get(videoId);
+        if (cached != null) {
+            return cached;
+        }
+        try {
+            YouTubeChatSource source = new YouTubeChatSource(videoId, null);
+            PageState state = source.fetchPageState(true);
+            List<TimedComments.RichComment> all = new ArrayList<>();
+            String continuation = state.commentsContinuation;
+            int pages = 0;
+            int emptyPages = 0;
+            while (continuation != null && pages < maxPages && emptyPages < 4) {
+                JSONObject response = source.postInnertube(
+                        state,
+                        "next",
+                        new JSONObject().put("continuation", continuation)
+                );
+                TimedComments.RichPage page = TimedComments.parseRichPage(response, state.videoLengthMs);
+                pages++;
+                emptyPages = page.comments.isEmpty() ? emptyPages + 1 : 0;
+                all.addAll(page.comments);
+                continuation = page.continuation;
+            }
+            all.sort((a, b) -> Long.compare(a.timeMs, b.timeMs));
+            TimedCommentsResult result = new TimedCommentsResult(Collections.unmodifiableList(all), state.videoLengthMs, null);
+            TIMED_SHEET_CACHE.put(videoId, result);
+            return result;
+        } catch (Exception ex) {
+            Logger.printInfo(() -> "fetchTimedComments failed for " + videoId, ex);
+            return new TimedCommentsResult(Collections.emptyList(), 0, ex.getMessage());
+        }
+    }
     interface Listener {
         long getVideoTimeMs();
 
@@ -459,6 +519,10 @@ final class YouTubeChatSource implements Runnable {
     }
 
     private PageState fetchPageState() throws IOException, JSONException {
+        return fetchPageState(false);
+    }
+
+    private PageState fetchPageState(boolean forceCommentsContinuation) throws IOException, JSONException {
         //noinspection CharsetObjectCanBeUsed
         String watchUrl = YOUTUBE_ORIGIN + "/watch?v="
                 + URLEncoder.encode(videoId, StandardCharsets.UTF_8.name())
@@ -551,12 +615,12 @@ final class YouTubeChatSource implements Runnable {
             }
         }
 
-        String commentsContinuation = showsTimedComments(
+        String commentsContinuation = (forceCommentsContinuation || showsTimedComments(
                 continuation != null,
                 replay,
                 Settings.NICONICO_COMMENTS_TIMED_COMMENTS.get(),
                 Settings.NICONICO_COMMENTS_TIMED_COMMENTS_WITH_REPLAY.get()
-        )
+        ))
                 ? TimedComments.findCommentsContinuation(initialData)
                 : null;
         JSONObject videoDetails = getObjectPath(playerResponse, "videoDetails");

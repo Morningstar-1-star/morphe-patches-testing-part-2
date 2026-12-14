@@ -26,7 +26,7 @@ import java.util.regex.Pattern;
 /**
  * Comments of a regular video that contain a time, such as "1:23 nice", shown at that time.
  */
-final class TimedComments {
+public final class TimedComments {
     /**
      * A time such as 1:23 or 1:02:03 that is not part of a longer number, such as 12:345.
      */
@@ -50,6 +50,35 @@ final class TimedComments {
         final String continuation;
 
         Page(List<NiconicoComment> comments, @Nullable String continuation) {
+            this.comments = comments;
+            this.continuation = continuation;
+        }
+    }
+
+    @SuppressWarnings("ClassCanBeRecord")
+    public static final class RichComment {
+        public final String commentId;
+        public final String author;
+        public final String text;
+        public final long timeMs;
+        public final String likeCount;
+
+        public RichComment(String commentId, String author, String text, long timeMs, String likeCount) {
+            this.commentId = commentId;
+            this.author = author;
+            this.text = text;
+            this.timeMs = timeMs;
+            this.likeCount = likeCount;
+        }
+    }
+
+    @SuppressWarnings("ClassCanBeRecord")
+    public static final class RichPage {
+        public final List<RichComment> comments;
+        @Nullable
+        public final String continuation;
+
+        RichPage(List<RichComment> comments, @Nullable String continuation) {
             this.comments = comments;
             this.continuation = continuation;
         }
@@ -127,6 +156,52 @@ final class TimedComments {
             }
         }
         return new Page(comments, continuation);
+    }
+
+    /**
+     * Parses a page of top-level timestamped comments with author and like counts for the Timed Comments sheet.
+     */
+    static RichPage parseRichPage(JSONObject response, long videoLengthMs) {
+        List<RichComment> comments = new ArrayList<>();
+        JSONObject batchUpdate = getObjectPath(response, "frameworkUpdates", "entityBatchUpdate");
+        JSONArray mutations = batchUpdate == null ? null : batchUpdate.optJSONArray("mutations");
+        for (int i = 0; mutations != null && i < mutations.length(); i++) {
+            JSONObject payload = getObjectPath(mutations.optJSONObject(i), "payload", "commentEntityPayload");
+            if (payload == null) continue;
+            JSONObject properties = payload.optJSONObject("properties");
+            if (properties == null || properties.optInt("replyLevel") != 0) {
+                continue;
+            }
+            JSONObject content = properties.optJSONObject("content");
+            String rawText = content == null ? "" : content.optString("content");
+            String commentId = properties.optString("commentId");
+            JSONObject authorObj = payload.optJSONObject("author");
+            String author = authorObj == null ? "" : authorObj.optString("displayName");
+            JSONObject toolbar = payload.optJSONObject("toolbar");
+            String likes = "";
+            if (toolbar != null) {
+                likes = toolbar.optString("likeCountNotliked", "");
+                if (likes.isEmpty()) likes = toolbar.optString("likeCountLiked", "");
+            }
+            for (NiconicoComment nc : parseComment(commentId, rawText, videoLengthMs)) {
+                comments.add(new RichComment(commentId, author, nc.text(), nc.videoOffsetMs(), likes));
+            }
+        }
+
+        String continuation = null;
+        JSONArray endpoints = response.optJSONArray("onResponseReceivedEndpoints");
+        for (int i = 0; endpoints != null && i < endpoints.length(); i++) {
+            JSONObject endpoint = endpoints.optJSONObject(i);
+            JSONObject command = getObjectPath(endpoint, "appendContinuationItemsAction");
+            if (command == null) {
+                command = getObjectPath(endpoint, "reloadContinuationItemsCommand");
+            }
+            String token = getContinuationToken(command == null ? null : command.optJSONArray("continuationItems"));
+            if (token != null) {
+                continuation = token;
+            }
+        }
+        return new RichPage(comments, continuation);
     }
 
     /**
