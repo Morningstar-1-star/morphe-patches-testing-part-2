@@ -574,8 +574,9 @@ public final class PlaylistCategorizer {
             scores.put(CAT_MOBILE_GAMES, Math.max(scoreOf(scores, CAT_MOBILE_GAMES), scoreOf(scores, CAT_GAMES)) + 2);
         }
 
-        // Boost explicit Shorts tag or <=61s portrait-style clip when no stronger topic matched.
-        if (containsToken(titleTokens, "shorts") || (lengthSeconds > 0L && lengthSeconds <= 61L)) {
+        // Only treat Shorts as a fallback when no stronger topic matched, or when explicitly tagged #shorts.
+        boolean explicitShorts = containsToken(titleTokens, "shorts");
+        if (explicitShorts) {
             scores.put(CAT_SHORTS, scoreOf(scores, CAT_SHORTS) + 3);
         }
 
@@ -592,6 +593,10 @@ public final class PlaylistCategorizer {
                 bestCategory = entry.getKey();
                 bestOrder = order;
             }
+        }
+
+        if (CATEGORY_OTHER.equals(bestCategory) && lengthSeconds > 0L && lengthSeconds <= 61L) {
+            return CAT_SHORTS;
         }
 
         return bestCategory;

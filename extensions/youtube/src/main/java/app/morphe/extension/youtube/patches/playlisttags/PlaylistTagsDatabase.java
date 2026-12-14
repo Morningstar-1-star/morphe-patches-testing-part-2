@@ -1030,10 +1030,79 @@ public final class PlaylistTagsDatabase extends SQLiteOpenHelper {
     }
 
     private static boolean matchesAllTerms(String lowerText, String[] terms) {
+        String noSpaces = null;
+        List<String> words = null;
         for (String term : terms) {
-            if (!lowerText.contains(term)) return false;
+            if (lowerText.contains(term)) {
+                continue;
+            }
+            if (noSpaces == null) {
+                noSpaces = stripSpacesAndPunctuation(lowerText);
+            }
+            String cleanTerm = stripSpacesAndPunctuation(term);
+            if (!cleanTerm.isEmpty() && noSpaces.contains(cleanTerm)) {
+                continue;
+            }
+            if (cleanTerm.length() >= 3) {
+                if (words == null) {
+                    words = PlaylistCategorizer.tokenizeAscii(lowerText);
+                }
+                int maxDist = cleanTerm.length() >= 6 ? 2 : 1;
+                boolean fuzzyHit = false;
+                for (int i = 0, n = words.size(); i < n; i++) {
+                    String w = words.get(i);
+                    if (w.startsWith(cleanTerm) || boundedEditDistance(cleanTerm, w, maxDist) <= maxDist) {
+                        fuzzyHit = true;
+                        break;
+                    }
+                }
+                if (fuzzyHit) {
+                    continue;
+                }
+            }
+            return false;
         }
         return true;
+    }
+
+    private static String stripSpacesAndPunctuation(String s) {
+        StringBuilder sb = new StringBuilder(s.length());
+        for (int i = 0, len = s.length(); i < len; i++) {
+            char c = s.charAt(i);
+            if (Character.isLetterOrDigit(c)) {
+                sb.append(c);
+            }
+        }
+        return sb.toString();
+    }
+
+    private static int boundedEditDistance(String a, String b, int maxDist) {
+        int la = a.length();
+        int lb = b.length();
+        if (Math.abs(la - lb) > maxDist) {
+            return maxDist + 1;
+        }
+        int[] prev = new int[lb + 1];
+        int[] curr = new int[lb + 1];
+        for (int j = 0; j <= lb; j++) prev[j] = j;
+        for (int i = 1; i <= la; i++) {
+            curr[0] = i;
+            int rowMin = curr[0];
+            char ca = a.charAt(i - 1);
+            for (int j = 1; j <= lb; j++) {
+                int cost = (ca == b.charAt(j - 1)) ? 0 : 1;
+                int v = Math.min(Math.min(curr[j - 1] + 1, prev[j] + 1), prev[j - 1] + cost);
+                curr[j] = v;
+                if (v < rowMin) rowMin = v;
+            }
+            if (rowMin > maxDist) {
+                return maxDist + 1;
+            }
+            int[] tmp = prev;
+            prev = curr;
+            curr = tmp;
+        }
+        return prev[lb];
     }
 
     public static List<String> parseCustomTags(@Nullable String raw) {

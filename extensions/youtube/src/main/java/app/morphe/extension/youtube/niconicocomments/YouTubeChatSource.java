@@ -410,6 +410,7 @@ public final class YouTubeChatSource implements Runnable {
                 long timeChangeMs = videoTimeMs - lastVideoTimeMs;
                 if (lastVideoTimeMs >= 0 && (timeChangeMs < -TIMED_COMMENTS_SEEK_BACK_THRESHOLD_MS
                         || timeChangeMs > REPLAY_SEEK_THRESHOLD_MS)) {
+                    resetDedupState();
                     timedComments.reset();
                     listener.onReplayReset(videoId);
                 }

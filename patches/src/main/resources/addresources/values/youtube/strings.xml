@@ -1664,6 +1664,9 @@ To show the \'Audio Track\' menu, change \'Spoof video streams\' to any client e
     <string name="morphe_niconico_comments_timed_comments_summary">On videos without a chat, top comments that contain a time such as 1:23 are shown at that time</string>
     <string name="morphe_niconico_comments_timed_comments_with_replay_title">Show timed comments with chat replay</string>
     <string name="morphe_niconico_comments_timed_comments_with_replay_summary">On replays of live streams and Premieres, timed comments are also shown with the chat</string>
+    <string name="morphe_niconico_comments_side_chat_layout_title">Right-side live chat layout</string>
+    <string name="morphe_niconico_comments_side_chat_layout_summary_on">Comments scroll bottom-to-top inside a compact panel on the right side instead of across the full screen.</string>
+    <string name="morphe_niconico_comments_side_chat_layout_summary_off">Use the classic horizontal scrolling Niconico comments layout.</string>
     <string name="morphe_niconico_comments_travel_duration_title">Travel duration</string>
     <string name="morphe_niconico_comments_travel_duration_summary">How many seconds comments take to cross the screen. Lower values move faster</string>
     <string name="morphe_niconico_comments_video_types_title">Video types</string>

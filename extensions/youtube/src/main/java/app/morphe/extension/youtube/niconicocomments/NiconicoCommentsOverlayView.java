@@ -337,6 +337,10 @@ final class NiconicoCommentsOverlayView extends View {
         schedule.removeExpired(videoTimeMs);
         updateEmojiDemand(videoTimeMs);
         canvas.scale(layoutScale, layoutScale);
+        if (Settings.NICONICO_COMMENTS_SIDE_CHAT_LAYOUT.get()) {
+            drawSideChatLayout(canvas, videoTimeMs);
+            return;
+        }
         final float width = getLayoutWidth();
         int laneCount = getLaneCount();
         boolean hasActiveOrUpcomingComment = false;
@@ -378,6 +382,92 @@ final class NiconicoCommentsOverlayView extends View {
 
         setHighFrameRate(videoPlaying && hasVisibleComment);
         if (videoPlaying && hasActiveOrUpcomingComment) {
+            postInvalidateOnAnimation();
+        }
+    }
+
+    /**
+     * Draws comments like YouTube Live Chat in a compact column on the right side,
+     * scrolling smoothly from bottom to top without covering the full screen.
+     */
+    private void drawSideChatLayout(Canvas canvas, long videoTimeMs) {
+        final float width = getLayoutWidth();
+        final float height = getHeight() / layoutScale;
+        final float panelWidth = Math.min(width * 0.36f, 280f * density);
+        final float panelMargin = 10f * density;
+        final float panelLeft = Math.max(0f, width - panelWidth - panelMargin);
+        final float panelTop = height * (1f - (displayAreaPercent / 100f) * 0.72f);
+        final float panelBottom = height - 12f * density;
+        final float rowGap = 6f * density;
+        final float padH = 8f * density;
+        final float padV = 4f * density;
+        final float rowHeight = laneHeight + padV * 2f;
+        final float rowStep = rowHeight + rowGap;
+
+        List<CommentSchedule.ScheduledComment> active = new java.util.ArrayList<>();
+        boolean hasUpcoming = false;
+        for (CommentSchedule.ScheduledComment scheduled : schedule.comments()) {
+            long elapsedMs = videoTimeMs - scheduled.startTimeMs();
+            if (elapsedMs < 0) {
+                hasUpcoming = true;
+                continue;
+            }
+            active.add(scheduled);
+        }
+        active.sort((a, b) -> Long.compare(b.startTimeMs(), a.startTimeMs()));
+
+        canvas.save();
+        canvas.clipRect(panelLeft - 2f, Math.max(0f, panelTop), width, panelBottom + 4f);
+
+        float yBottom = panelBottom;
+        boolean hasVisible = false;
+        long durationMs = Math.max(1_000L, schedule.getCommentDurationMs());
+        for (int i = 0; i < active.size(); i++) {
+            CommentSchedule.ScheduledComment scheduled = active.get(i);
+            long elapsedMs = videoTimeMs - scheduled.startTimeMs();
+            float riseFraction = Math.min(1f, elapsedMs / (float) durationMs);
+            float cardBottom = yBottom - (i * rowStep) - (riseFraction * rowStep * 0.65f);
+            float cardTop = cardBottom - rowHeight;
+            if (cardBottom < panelTop) {
+                break;
+            }
+            hasVisible = true;
+            float alphaScale = 1f;
+            float fadeZone = Math.max(rowHeight, (panelBottom - panelTop) * 0.2f);
+            if (cardTop < panelTop + fadeZone) {
+                alphaScale = Math.max(0f, (cardBottom - panelTop) / fadeZone);
+            }
+            int savedAlpha = opacityPercent;
+            opacityPercent = Math.round(savedAlpha * alphaScale);
+
+            NiconicoComment comment = scheduled.comment();
+            float commentWidth = measureCommentWidth(comment);
+            float maxTextWidth = Math.max(40f * density, panelWidth - padH * 2f);
+            float boxWidth = Math.min(panelWidth, commentWidth + padH * 2f);
+            float boxLeft = width - panelMargin - boxWidth;
+
+            int pillColor = comment.backgroundColor() != Color.TRANSPARENT
+                    ? comment.backgroundColor()
+                    : 0x8C000000;
+            backgroundPaint.setColor(applyOpacity(pillColor));
+            canvas.drawRoundRect(boxLeft, cardTop, boxLeft + boxWidth, cardBottom,
+                    8f * density, 8f * density, backgroundPaint);
+
+            fillPaint.setColor(applyOpacity(comment.membership() ? MEMBERSHIP_COLOR : Color.WHITE));
+            strokePaint.setColor(applyOpacity(Color.BLACK));
+
+            float baseline = cardTop + padV - fontMetrics.ascent;
+            canvas.save();
+            canvas.clipRect(boxLeft + padH, cardTop, boxLeft + boxWidth - padH, cardBottom);
+            drawCommentSegments(canvas, comment, boxLeft + padH, baseline);
+            canvas.restore();
+
+            opacityPercent = savedAlpha;
+        }
+        canvas.restore();
+
+        setHighFrameRate(videoPlaying && hasVisible);
+        if (videoPlaying && (hasVisible || hasUpcoming)) {
             postInvalidateOnAnimation();
         }
     }
