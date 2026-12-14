@@ -67,7 +67,13 @@ import app.morphe.extension.youtube.patches.PlaylistOptimisticRemover;
 import app.morphe.extension.youtube.patches.utils.requests.EditPlaylistRequest;
 import app.morphe.extension.youtube.patches.utils.requests.GetPlaylistsRequest;
 import app.morphe.extension.youtube.patches.utils.requests.GetPlaylistItemsRequest;
+import app.morphe.extension.youtube.patches.AddToQueuePatch;
+import app.morphe.extension.youtube.patches.DownloadsPatch;
+import app.morphe.extension.youtube.patches.LocalQueuePatch;
+import app.morphe.extension.youtube.patches.queue.NativePlaylistQueuePatch;
+import app.morphe.extension.youtube.patches.utils.requests.SaveToWatchLaterRequest;
 import app.morphe.extension.youtube.patches.playlisttags.PlaylistTagsDatabase.ChannelSummary;
+import app.morphe.extension.youtube.patches.playlisttags.PlaylistTagsDatabase.ChannelTagRule;
 import app.morphe.extension.youtube.patches.playlisttags.PlaylistTagsDatabase.Snapshot;
 import app.morphe.extension.youtube.patches.playlisttags.PlaylistTagsDatabase.TaggedVideo;
 
@@ -124,6 +130,7 @@ public final class PlaylistTagsExplorerSheet {
     private final TextView modeToggleBtn;
     private final TextView sortBtn;
     private final TextView durationBtn;
+    private final TextView languageBtn;
     private final TextView syncBtn;
     private final LinearLayout chipsContainer;
     private final HorizontalScrollView subChipsScroll;
@@ -156,6 +163,7 @@ public final class PlaylistTagsExplorerSheet {
     @Nullable
     private String selectedChannelName = null;
     private int durationFilter = PlaylistTagsDatabase.DURATION_ALL;
+    private String languageFilter = PlaylistCategorizer.LANG_ALL;
     private int sortMode = PlaylistTagsDatabase.SORT_DEFAULT;
 
     @Nullable
@@ -262,6 +270,14 @@ public final class PlaylistTagsExplorerSheet {
         durationBtn = createPillButton(activity, getDurationLabel(), false);
         durationBtn.setOnClickListener(v -> cycleDurationFilter());
         controlsRow.addView(durationBtn, pillMarginRight(Dim.dp(6)));
+
+        languageBtn = createPillButton(activity, getLanguageLabel(), false);
+        languageBtn.setOnClickListener(v -> cycleLanguageFilter());
+        controlsRow.addView(languageBtn, pillMarginRight(Dim.dp(6)));
+
+        TextView rulesBtn = createPillButton(activity, "Tag Rules", false);
+        rulesBtn.setOnClickListener(v -> showChannelRulesDialog());
+        controlsRow.addView(rulesBtn, pillMarginRight(Dim.dp(6)));
 
         TextView cleanBtn = createPillButton(activity, str("morphe_playlist_tags_clean"), false);
         cleanBtn.setOnClickListener(v -> showCleanupDialog());
@@ -393,6 +409,14 @@ public final class PlaylistTagsExplorerSheet {
         TextView saveSelectedBtn = createPillButton(activity, str("morphe_multiselect_save_to_playlist"), true);
         saveSelectedBtn.setOnClickListener(v -> openSheetSaveTargetPicker());
         multiSelectBar.addView(saveSelectedBtn, pillMarginRight(Dim.dp6));
+
+        TextView queueSelectedBtn = createPillButton(activity, "Queue", false);
+        queueSelectedBtn.setOnClickListener(v -> addSelectedToQueue());
+        multiSelectBar.addView(queueSelectedBtn, pillMarginRight(Dim.dp6));
+
+        TextView tagSelectedBtn = createPillButton(activity, "Tag", false);
+        tagSelectedBtn.setOnClickListener(v -> addCustomTagToSelected());
+        multiSelectBar.addView(tagSelectedBtn, pillMarginRight(Dim.dp6));
 
         multiSelectDeleteBtn = createPillButton(activity, str("morphe_multiselect_delete_selected"), false);
         multiSelectDeleteBtn.setOnClickListener(v -> confirmMultiSelectDelete());
@@ -755,12 +779,13 @@ public final class PlaylistTagsExplorerSheet {
                 : str("morphe_playlist_tags_mode_videos"));
         updatePillAppearance(modeToggleBtn, true);
         durationBtn.setVisibility(channelsMode ? View.GONE : View.VISIBLE);
+        languageBtn.setVisibility(channelsMode ? View.GONE : View.VISIBLE);
         sortBtn.setVisibility(channelsMode ? View.GONE : View.VISIBLE);
         applyFilterNow();
     }
 
     private void cycleSortMode() {
-        sortMode = (sortMode + 1) % 4;
+        sortMode = (sortMode + 1) % 5;
         sortBtn.setText(getSortLabel());
         updatePillAppearance(sortBtn, sortMode != PlaylistTagsDatabase.SORT_DEFAULT);
         applyFilterNow();
@@ -770,6 +795,18 @@ public final class PlaylistTagsExplorerSheet {
         durationFilter = (durationFilter + 1) % 3;
         durationBtn.setText(getDurationLabel());
         updatePillAppearance(durationBtn, durationFilter != PlaylistTagsDatabase.DURATION_ALL);
+        applyFilterNow();
+    }
+
+    private void cycleLanguageFilter() {
+        languageFilter = switch (languageFilter) {
+            case PlaylistCategorizer.LANG_ALL -> PlaylistCategorizer.LANG_ENGLISH;
+            case PlaylistCategorizer.LANG_ENGLISH -> PlaylistCategorizer.LANG_HINDI;
+            case PlaylistCategorizer.LANG_HINDI -> PlaylistCategorizer.LANG_OTHER;
+            default -> PlaylistCategorizer.LANG_ALL;
+        };
+        languageBtn.setText(getLanguageLabel());
+        updatePillAppearance(languageBtn, !PlaylistCategorizer.LANG_ALL.equals(languageFilter));
         applyFilterNow();
     }
 
@@ -797,6 +834,7 @@ public final class PlaylistTagsExplorerSheet {
         final String cat = selectedCategory;
         final String chKey = selectedChannelKey;
         final int dur = durationFilter;
+        final String lang = languageFilter;
         final int sort = sortMode;
         final boolean chMode = channelsMode;
 
@@ -819,7 +857,7 @@ public final class PlaylistTagsExplorerSheet {
                     emptyView.setText(str("morphe_playlist_tags_no_matches"));
                 });
             } else {
-                List<TaggedVideo> videos = snap.filterVideos(q, cat, chKey, dur, sort);
+                List<TaggedVideo> videos = snap.filterVideos(q, cat, chKey, dur, lang, sort);
                 Utils.runOnMainThread(() -> {
                     if (gen != filterGeneration || !dialog.isShowing()) return;
                     int firstPos = listView.getFirstVisiblePosition();
@@ -844,6 +882,7 @@ public final class PlaylistTagsExplorerSheet {
                 || (selectedChannelKey != null && !selectedChannelKey.isEmpty())
                 || (searchQuery != null && !searchQuery.trim().isEmpty())
                 || durationFilter != PlaylistTagsDatabase.DURATION_ALL
+                || !PlaylistCategorizer.LANG_ALL.equals(languageFilter)
                 || sortMode != PlaylistTagsDatabase.SORT_DEFAULT;
     }
 
@@ -869,6 +908,7 @@ public final class PlaylistTagsExplorerSheet {
             channelsMode = false;
             modeToggleBtn.setText(str("morphe_playlist_tags_mode_videos"));
             durationBtn.setVisibility(View.VISIBLE);
+            languageBtn.setVisibility(View.VISIBLE);
             sortBtn.setVisibility(View.VISIBLE);
             updateActiveChannelBanner();
             applyFilterNow(true);
@@ -1312,6 +1352,7 @@ public final class PlaylistTagsExplorerSheet {
             case PlaylistTagsDatabase.SORT_LONGEST -> str("morphe_playlist_tags_sort_longest");
             case PlaylistTagsDatabase.SORT_SHORTEST -> str("morphe_playlist_tags_sort_shortest");
             case PlaylistTagsDatabase.SORT_TITLE_AZ -> str("morphe_playlist_tags_sort_az");
+            case PlaylistTagsDatabase.SORT_OLDEST -> "Oldest";
             default -> str("morphe_playlist_tags_sort_default");
         };
     }
@@ -1321,6 +1362,15 @@ public final class PlaylistTagsExplorerSheet {
             case PlaylistTagsDatabase.DURATION_SHORT_UNDER_5M -> "< 5m";
             case PlaylistTagsDatabase.DURATION_LONG_OVER_20M -> "20m+";
             default -> str("morphe_playlist_tags_len_all");
+        };
+    }
+
+    private String getLanguageLabel() {
+        return switch (languageFilter) {
+            case PlaylistCategorizer.LANG_ENGLISH -> "English";
+            case PlaylistCategorizer.LANG_HINDI -> "Hindi";
+            case PlaylistCategorizer.LANG_OTHER -> "Other Lang";
+            default -> "All Lang";
         };
     }
 
@@ -1521,7 +1571,18 @@ public final class PlaylistTagsExplorerSheet {
             cbLp.leftMargin = Dim.dp8;
             row.addView(checkBox, cbLp);
 
-            row.setTag(new VideoHolder(thumb, duration, title, sub, badge, checkBox));
+            TextView moreBtn = new TextView(activity);
+            moreBtn.setText("⋮");
+            moreBtn.setTextSize(18);
+            moreBtn.setTypeface(Typeface.DEFAULT_BOLD);
+            moreBtn.setGravity(Gravity.CENTER);
+            moreBtn.setTextColor(withAlpha(ThemeUtils.getDialogTextColor(), 200));
+            moreBtn.setFocusable(false);
+            LinearLayout.LayoutParams moreLp = new LinearLayout.LayoutParams(Dim.dp(32), Dim.dp(36));
+            moreLp.leftMargin = Dim.dp4;
+            row.addView(moreBtn, moreLp);
+
+            row.setTag(new VideoHolder(thumb, duration, title, sub, badge, checkBox, moreBtn));
             return row;
         }
 
@@ -1547,6 +1608,9 @@ public final class PlaylistTagsExplorerSheet {
                 tagLine.append(" • #").append(ct);
             }
             h.badge.setText(tagLine.toString());
+
+            h.moreBtn.setVisibility(multiSelectMode ? View.GONE : View.VISIBLE);
+            h.moreBtn.setOnClickListener(btn -> showVideoRowMenu(v));
 
             if (multiSelectMode) {
                 h.checkBox.setVisibility(View.VISIBLE);
@@ -1835,6 +1899,231 @@ public final class PlaylistTagsExplorerSheet {
         dlg.show();
     }
 
+    private void showVideoRowMenu(TaggedVideo v) {
+        CustomDialog dlg = new CustomDialog.Builder(activity)
+                .setTitle(v.title)
+                .setCancelButton()
+                .build();
+
+        LinearLayout actions = new LinearLayout(activity);
+        actions.setOrientation(LinearLayout.VERTICAL);
+        actions.setPadding(0, Dim.dp4, 0, Dim.dp8);
+
+        actions.addView(createDialogOptionRow("Play video", () -> {
+            dlg.dismiss();
+            dismissSheet();
+            String url = "https://www.youtube.com/watch?v=" + v.videoId;
+            Utils.runOnMainThreadDelayed(() -> LoadVideoPatch.openUrl(url, false), DIALOG_ANIM_MS);
+        }));
+        actions.addView(createDialogOptionRow(str("morphe_downloads_title"), () -> {
+            dlg.dismiss();
+            DownloadsPatch.downloadVideoWithoutAppButton(v.videoId);
+        }));
+        actions.addView(createDialogOptionRow(str("morphe_queue_play_next"), () -> {
+            dlg.dismiss();
+            if (AddToQueuePatch.isNativeQueueEnabled()) {
+                NativePlaylistQueuePatch.addThumbnailVideo(v.videoId, false);
+            } else {
+                LocalQueuePatch.add(v.videoId, true);
+            }
+        }));
+        actions.addView(createDialogOptionRow(str("morphe_queue_play_last"), () -> {
+            dlg.dismiss();
+            if (AddToQueuePatch.isNativeQueueEnabled()) {
+                NativePlaylistQueuePatch.addThumbnailVideo(v.videoId, true);
+            } else {
+                LocalQueuePatch.add(v.videoId, false);
+            }
+        }));
+        actions.addView(createDialogOptionRow(str("morphe_landscape_action_save_watch_later"), () -> {
+            dlg.dismiss();
+            Utils.runOnBackgroundThread(() -> {
+                try {
+                    SaveToWatchLaterRequest req = SaveToWatchLaterRequest.fetchRequest(
+                            v.videoId, AuthUtils.getRequestHeader());
+                    boolean ok = Boolean.TRUE.equals(req.getResult());
+                    Utils.runOnMainThread(() -> Utils.showToastShort(ok
+                            ? str("morphe_landscape_action_saved_watch_later")
+                            : str("morphe_save_to_watch_later_error_toast")));
+                } catch (Exception ex) {
+                    Utils.runOnMainThread(() -> Utils.showToastShort(str("morphe_save_to_watch_later_error_toast")));
+                }
+            });
+        }));
+        actions.addView(createDialogOptionRow("Custom tags / Category", () -> {
+            dlg.dismiss();
+            showVideoActionDialog(v);
+        }));
+        if (sortMode == PlaylistTagsDatabase.SORT_DEFAULT) {
+            actions.addView(createDialogOptionRow("Move up", () -> {
+                dlg.dismiss();
+                Utils.runOnBackgroundThread(() -> {
+                    db.moveVideoPosition(playlistId, v.videoId, -1);
+                    reloadSnapshotOnMainThread();
+                });
+            }));
+            actions.addView(createDialogOptionRow("Move down", () -> {
+                dlg.dismiss();
+                Utils.runOnBackgroundThread(() -> {
+                    db.moveVideoPosition(playlistId, v.videoId, 1);
+                    reloadSnapshotOnMainThread();
+                });
+            }));
+        }
+        actions.addView(createDialogOptionRow("Remove from playlist", () -> {
+            dlg.dismiss();
+            executeBatchRemove(Collections.singletonList(v));
+        }));
+        actions.addView(createDialogOptionRow(str("morphe_landscape_action_copy_link"), () -> {
+            dlg.dismiss();
+            Utils.setClipboard("https://youtu.be/" + v.videoId);
+            Utils.showToastShort(str("morphe_landscape_action_link_copied"));
+        }));
+
+        ScrollView scroll = new ScrollView(activity);
+        scroll.addView(actions);
+        dlg.addContent(scroll);
+        dlg.show();
+    }
+
+    private void addSelectedToQueue() {
+        if (selectedVideoIds.isEmpty()) return;
+        List<String> ids = new ArrayList<>(selectedVideoIds);
+        for (String vid : ids) {
+            if (AddToQueuePatch.isNativeQueueEnabled()) {
+                NativePlaylistQueuePatch.addThumbnailVideo(vid, true);
+            } else {
+                LocalQueuePatch.add(vid, false);
+            }
+        }
+        Utils.showToastShort("Added " + ids.size() + " videos to queue");
+        exitMultiSelectMode();
+    }
+
+    private void addCustomTagToSelected() {
+        if (selectedVideoIds.isEmpty()) return;
+        EditText input = new EditText(activity);
+        input.setHint("Tag name (e.g. queue)");
+        CustomDialog dlg = new CustomDialog.Builder(activity)
+                .setTitle("Tag " + selectedVideoIds.size() + " selected videos")
+                .setEditText(input)
+                .setOkButton(() -> {
+                    String tag = input.getText().toString().trim();
+                    if (tag.isEmpty()) return;
+                    List<String> ids = new ArrayList<>(selectedVideoIds);
+                    Utils.runOnBackgroundThread(() -> {
+                        Snapshot currentSnap = this.snapshot;
+                        for (String vid : ids) {
+                            List<String> nextTags = new ArrayList<>();
+                            if (currentSnap != null) {
+                                for (TaggedVideo tv : currentSnap.allVideos) {
+                                    if (vid.equals(tv.videoId)) {
+                                        nextTags.addAll(tv.customTags);
+                                        break;
+                                    }
+                                }
+                            }
+                            boolean exists = false;
+                            for (String t : nextTags) {
+                                if (t.equalsIgnoreCase(tag)) {
+                                    exists = true;
+                                    break;
+                                }
+                            }
+                            if (!exists) nextTags.add(tag);
+                            db.setVideoCustomTags(vid, nextTags);
+                        }
+                        reloadSnapshotOnMainThread();
+                        Utils.runOnMainThread(() -> {
+                            Utils.showToastShort("Tagged " + ids.size() + " videos as #" + tag);
+                            exitMultiSelectMode();
+                        });
+                    });
+                })
+                .setCancelButton()
+                .build();
+        dlg.show();
+    }
+
+    private void showChannelRulesDialog() {
+        CustomDialog dlg = new CustomDialog.Builder(activity)
+                .setTitle("Custom Tag Channel Rules")
+                .setMessage("Videos from matching channels automatically get the custom tag while keeping their topic tag.")
+                .setCancelButton()
+                .build();
+
+        LinearLayout container = new LinearLayout(activity);
+        container.setOrientation(LinearLayout.VERTICAL);
+        container.setPadding(0, Dim.dp4, 0, Dim.dp8);
+
+        container.addView(createDialogOptionRow("+ Add channel auto-tag rule (e.g. queue)", () -> {
+            dlg.dismiss();
+            promptAddChannelRule();
+        }));
+        container.addView(createDialogOptionRow("Re-tag all videos now", () -> {
+            dlg.dismiss();
+            Utils.runOnBackgroundThread(() -> {
+                db.reclassifyAll();
+                reloadSnapshotOnMainThread();
+                Utils.runOnMainThread(() -> Utils.showToastShort("Re-categorized all videos"));
+            });
+        }));
+
+        List<ChannelTagRule> rules = db.getChannelTagRules();
+        for (ChannelTagRule rule : rules) {
+            container.addView(createDialogOptionRow(
+                    "#" + rule.tagName + " ← \"" + rule.channelPattern + "\"  (tap to remove)",
+                    () -> {
+                        dlg.dismiss();
+                        Utils.runOnBackgroundThread(() -> {
+                            db.removeChannelTagRule(rule.tagName, rule.channelPattern);
+                            reloadSnapshotOnMainThread();
+                        });
+                    }));
+        }
+
+        ScrollView scroll = new ScrollView(activity);
+        scroll.addView(container);
+        dlg.addContent(scroll);
+        dlg.show();
+    }
+
+    private void promptAddChannelRule() {
+        LinearLayout form = new LinearLayout(activity);
+        form.setOrientation(LinearLayout.VERTICAL);
+        form.setPadding(0, Dim.dp4, 0, Dim.dp4);
+
+        EditText tagInput = new EditText(activity);
+        tagInput.setHint("Custom tag name (e.g. queue)");
+        form.addView(tagInput);
+
+        EditText channelsInput = new EditText(activity);
+        channelsInput.setHint("Channel names (comma-separated, e.g. ankit bolt, apni pathshala, mohitverse)");
+        form.addView(channelsInput);
+
+        CustomDialog dlg = new CustomDialog.Builder(activity)
+                .setTitle("New Channel Auto-Tag Rule")
+                .setOkButton(() -> {
+                    String tag = tagInput.getText().toString().trim();
+                    String rawChannels = channelsInput.getText().toString().trim();
+                    if (tag.isEmpty() || rawChannels.isEmpty()) return;
+                    Utils.runOnBackgroundThread(() -> {
+                        for (String part : rawChannels.split(",")) {
+                            String pat = part.trim();
+                            if (!pat.isEmpty()) {
+                                db.addChannelTagRule(tag, pat);
+                            }
+                        }
+                        reloadSnapshotOnMainThread();
+                        Utils.runOnMainThread(() -> Utils.showToastShort("Saved #" + tag + " channel rule"));
+                    });
+                })
+                .setCancelButton()
+                .build();
+        dlg.addContent(form);
+        dlg.show();
+    }
+
     private static final class VideoHolder {
         final ImageView thumbnail;
         final TextView duration;
@@ -1842,15 +2131,17 @@ public final class PlaylistTagsExplorerSheet {
         final TextView subtitle;
         final TextView badge;
         final TextView checkBox;
+        final TextView moreBtn;
 
         VideoHolder(ImageView thumbnail, TextView duration, TextView title,
-                    TextView subtitle, TextView badge, TextView checkBox) {
+                    TextView subtitle, TextView badge, TextView checkBox, TextView moreBtn) {
             this.thumbnail = thumbnail;
             this.duration = duration;
             this.title = title;
             this.subtitle = subtitle;
             this.badge = badge;
             this.checkBox = checkBox;
+            this.moreBtn = moreBtn;
         }
     }
 

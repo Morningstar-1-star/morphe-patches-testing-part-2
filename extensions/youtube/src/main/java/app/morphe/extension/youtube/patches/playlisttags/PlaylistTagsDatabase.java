@@ -42,12 +42,13 @@ import app.morphe.extension.youtube.patches.utils.requests.PlaylistCatalogReques
 public final class PlaylistTagsDatabase extends SQLiteOpenHelper {
 
     private static final String DB_NAME = "morphe_playlist_tags.db";
-    private static final int DB_VERSION = 3;
+    private static final int DB_VERSION = 4;
 
     public static final int SORT_DEFAULT = 0;
     public static final int SORT_LONGEST = 1;
     public static final int SORT_SHORTEST = 2;
     public static final int SORT_TITLE_AZ = 3;
+    public static final int SORT_OLDEST = 4;
 
     public static final int DURATION_ALL = 0;
     public static final int DURATION_SHORT_UNDER_5M = 1;
@@ -85,6 +86,7 @@ public final class PlaylistTagsDatabase extends SQLiteOpenHelper {
         public final List<String> customTags;
         public final String setVideoId;
         public final boolean isUnavailable;
+        public final String language;
         final String searchLower;
 
         TaggedVideo(String videoId, int position, String title, String channelId, String channelName,
@@ -109,6 +111,7 @@ public final class PlaylistTagsDatabase extends SQLiteOpenHelper {
             this.customTags = customTags;
             this.setVideoId = setVideoId == null ? "" : setVideoId;
             this.isUnavailable = isUnavailable;
+            this.language = PlaylistCategorizer.detectLanguage(title, channelName);
 
             StringBuilder sb = new StringBuilder(title.length() + channelName.length() + effectiveCategory.length() + 24);
             sb.append(title.toLowerCase(Locale.ROOT)).append('\n')
@@ -184,11 +187,24 @@ public final class PlaylistTagsDatabase extends SQLiteOpenHelper {
                                               @Nullable String selectedChannelKey,
                                               int durationFilter,
                                               int sortMode) {
+            return filterVideos(query, selectedCategoryOrTag, selectedChannelKey,
+                    durationFilter, PlaylistCategorizer.LANG_ALL, sortMode);
+        }
+
+        public List<TaggedVideo> filterVideos(String query,
+                                              String selectedCategoryOrTag,
+                                              @Nullable String selectedChannelKey,
+                                              int durationFilter,
+                                              String languageFilter,
+                                              int sortMode) {
             String[] terms = parseSearchTerms(query);
             boolean filterAll = selectedCategoryOrTag == null
                     || selectedCategoryOrTag.isEmpty()
                     || PlaylistCategorizer.CATEGORY_ALL.equals(selectedCategoryOrTag);
             boolean hasChannelFilter = selectedChannelKey != null && !selectedChannelKey.isEmpty();
+            boolean filterLang = languageFilter != null
+                    && !languageFilter.isEmpty()
+                    && !PlaylistCategorizer.LANG_ALL.equals(languageFilter);
 
             List<TaggedVideo> out = new ArrayList<>(allVideos.size());
             for (int i = 0, len = allVideos.size(); i < len; i++) {
@@ -198,6 +214,9 @@ public final class PlaylistTagsDatabase extends SQLiteOpenHelper {
                 }
                 if (!filterAll && !PlaylistCategorizer.matchesFilter(
                         selectedCategoryOrTag, v.effectiveCategory, v.customTags, customTagSet)) {
+                    continue;
+                }
+                if (filterLang && !languageFilter.equalsIgnoreCase(v.language)) {
                     continue;
                 }
                 if (durationFilter == DURATION_SHORT_UNDER_5M && (v.lengthSeconds <= 0 || v.lengthSeconds >= 300)) {
@@ -224,6 +243,7 @@ public final class PlaylistTagsDatabase extends SQLiteOpenHelper {
                     return cmp != 0 ? cmp : Integer.compare(a.position, b.position);
                 });
                 case SORT_TITLE_AZ -> out.sort((a, b) -> a.title.compareToIgnoreCase(b.title));
+                case SORT_OLDEST -> out.sort((a, b) -> Integer.compare(b.position, a.position));
                 default -> {
                     // Already ordered by position ASC from SQLite.
                 }
@@ -378,6 +398,14 @@ public final class PlaylistTagsDatabase extends SQLiteOpenHelper {
                     updated_ms INTEGER NOT NULL DEFAULT 0
                 )
                 """);
+        db.execSQL("""
+                CREATE TABLE IF NOT EXISTS custom_tag_channel_rules (
+                    tag_name TEXT NOT NULL,
+                    channel_pattern TEXT NOT NULL,
+                    updated_ms INTEGER NOT NULL DEFAULT 0,
+                    PRIMARY KEY (tag_name, channel_pattern)
+                )
+                """);
     }
 
     @Override
@@ -403,7 +431,97 @@ public final class PlaylistTagsDatabase extends SQLiteOpenHelper {
                         updated_ms INTEGER NOT NULL DEFAULT 0
                     )
                     """);
+        }
+        if (oldVersion < 4) {
+            db.execSQL("""
+                    CREATE TABLE IF NOT EXISTS custom_tag_channel_rules (
+                        tag_name TEXT NOT NULL,
+                        channel_pattern TEXT NOT NULL,
+                        updated_ms INTEGER NOT NULL DEFAULT 0,
+                        PRIMARY KEY (tag_name, channel_pattern)
+                    )
+                    """);
             reclassifyAllVideos(db);
+        }
+    }
+
+    public static final class ChannelTagRule {
+        public final String tagName;
+        public final String channelPattern;
+
+        public ChannelTagRule(String tagName, String channelPattern) {
+            this.tagName = tagName;
+            this.channelPattern = channelPattern;
+        }
+    }
+
+    public void addChannelTagRule(String tagName, String channelPattern) {
+        String tag = tagName == null ? "" : tagName.trim();
+        String pat = channelPattern == null ? "" : channelPattern.trim();
+        if (tag.isEmpty() || pat.isEmpty()) return;
+        SQLiteDatabase db = getWritableDatabase();
+        ContentValues cv = new ContentValues();
+        cv.put("tag_name", tag);
+        cv.put("channel_pattern", pat);
+        cv.put("updated_ms", System.currentTimeMillis());
+        db.insertWithOnConflict("custom_tag_channel_rules", null, cv, SQLiteDatabase.CONFLICT_REPLACE);
+    }
+
+    public void removeChannelTagRule(String tagName, String channelPattern) {
+        SQLiteDatabase db = getWritableDatabase();
+        db.delete("custom_tag_channel_rules", "tag_name=? AND channel_pattern=?",
+                new String[]{tagName, channelPattern});
+    }
+
+    public List<ChannelTagRule> getChannelTagRules() {
+        List<ChannelTagRule> rules = new ArrayList<>();
+        SQLiteDatabase db = getReadableDatabase();
+        try (Cursor c = db.rawQuery(
+                "SELECT tag_name, channel_pattern FROM custom_tag_channel_rules ORDER BY tag_name ASC, channel_pattern ASC",
+                null)) {
+            while (c.moveToNext()) {
+                String t = safeStr(c.getString(0)).trim();
+                String p = safeStr(c.getString(1)).trim();
+                if (!t.isEmpty() && !p.isEmpty()) {
+                    rules.add(new ChannelTagRule(t, p));
+                }
+            }
+        }
+        return rules;
+    }
+
+    public void reclassifyAll() {
+        reclassifyAllVideos(getWritableDatabase());
+    }
+
+    public void moveVideoPosition(String playlistId, String videoId, int delta) {
+        if (playlistId == null || videoId == null || delta == 0) return;
+        SQLiteDatabase db = getWritableDatabase();
+        List<String> ids = new ArrayList<>();
+        try (Cursor c = db.rawQuery(
+                "SELECT video_id FROM playlist_videos WHERE playlist_id=? ORDER BY position ASC",
+                new String[]{playlistId})) {
+            while (c.moveToNext()) {
+                ids.add(safeStr(c.getString(0)));
+            }
+        }
+        int idx = ids.indexOf(videoId);
+        if (idx < 0) return;
+        int target = Math.max(0, Math.min(ids.size() - 1, idx + delta));
+        if (target == idx) return;
+        String moved = ids.remove(idx);
+        ids.add(target, moved);
+        db.beginTransaction();
+        try {
+            for (int i = 0; i < ids.size(); i++) {
+                ContentValues cv = new ContentValues();
+                cv.put("position", i);
+                db.update("playlist_videos", cv, "playlist_id=? AND video_id=?",
+                        new String[]{playlistId, ids.get(i)});
+            }
+            db.setTransactionSuccessful();
+        } finally {
+            db.endTransaction();
         }
     }
 
@@ -781,6 +899,7 @@ public final class PlaylistTagsDatabase extends SQLiteOpenHelper {
         }
 
         Map<String, String> inferredChannelCats = PlaylistCategorizer.inferChannelCategories(channelAutoCounts);
+        List<ChannelTagRule> channelTagRules = getChannelTagRules();
 
         List<TaggedVideo> videos = new ArrayList<>(rawRows.size());
         Map<String, Integer> categoryCounts = new LinkedHashMap<>();
@@ -813,7 +932,35 @@ public final class PlaylistTagsDatabase extends SQLiteOpenHelper {
                 effectiveCategory = PlaylistCategorizer.CATEGORY_OTHER;
             }
 
-            List<String> customTags = vo == null ? Collections.emptyList() : vo.tags;
+            List<String> baseTags = vo == null ? Collections.emptyList() : vo.tags;
+            List<String> customTags = baseTags;
+            if (!channelTagRules.isEmpty()) {
+                String chLower = r.channelName.toLowerCase(Locale.ROOT);
+                String chKeyLower = r.channelKey.toLowerCase(Locale.ROOT);
+                List<String> merged = null;
+                for (int ri = 0, rn = channelTagRules.size(); ri < rn; ri++) {
+                    ChannelTagRule rule = channelTagRules.get(ri);
+                    String patLower = rule.channelPattern.toLowerCase(Locale.ROOT);
+                    if (chLower.contains(patLower) || chKeyLower.equals(patLower)) {
+                        if (merged == null) {
+                            merged = new ArrayList<>(baseTags);
+                        }
+                        boolean exists = false;
+                        for (String existing : merged) {
+                            if (existing.equalsIgnoreCase(rule.tagName)) {
+                                exists = true;
+                                break;
+                            }
+                        }
+                        if (!exists) {
+                            merged.add(rule.tagName);
+                        }
+                    }
+                }
+                if (merged != null) {
+                    customTags = Collections.unmodifiableList(merged);
+                }
+            }
             for (String tag : customTags) {
                 customTagNames.add(tag);
             }

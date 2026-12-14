@@ -34,6 +34,11 @@ public final class PlaylistCategorizer {
     public static final String GROUP_PREFIX = "group:";
     public static final String GROUP_CUSTOM = "Custom Tags";
 
+    public static final String LANG_ALL = "All";
+    public static final String LANG_ENGLISH = "English";
+    public static final String LANG_HINDI = "Hindi";
+    public static final String LANG_OTHER = "Other";
+
     // Granular sub-categories
     public static final String CAT_GAME_TRAILERS = "Game Trailers";
     public static final String CAT_MOVIE_TRAILERS = "Movie & TV Trailers";
@@ -260,7 +265,8 @@ public final class PlaylistCategorizer {
                 "thunderbolt", "rtx", "gpu", "cpu", "nvidia", "amd", "ryzen", "intel",
                 "snapdragon", "dimensity", "exynos", "tensor", "camera test",
                 "battery test", "durability test", "unboxing", "smartphone", "earbuds",
-                "headphones", "smartwatch", "pro max", "ultra", "vs", "specs",
+                "headphones", "smartwatch", "pro max", "ultra", "specs",
+                "whatsapp", "instagram", "microsoft", "outage", "server down", "ठप", "डाउन", "टेक", "मोबाइल", "लैपटॉप",
                 "mkbhd", "marques brownlee", "dave2d", "mrwhosetheboss", "trakin tech",
                 "tech burner", "geekyranjit", "gyan therapy", "beebom", "jerryrigeverything");
 
@@ -288,7 +294,8 @@ public final class PlaylistCategorizer {
                 "tech", "technology", "benchmark", "benchmarks", "gadget", "gadgets",
                 "linus tech tips", "ltt", "hardware", "networking", "router",
                 "server", "nas", "ssd", "monitor", "120hz", "240hz", "4k", "8k",
-                "overclock", "teardown", "repair", "right to repair", "review");
+                "overclock", "teardown", "repair", "right to repair");
+        addTerms(CAT_TECH, 2, false, "review", "vs");
 
         // Funny / Comedy / Memes
         addTerms(CAT_FUNNY, 4, true,
@@ -303,12 +310,13 @@ public final class PlaylistCategorizer {
 
         // Movies, TV Serials & Drama
         addTerms(CAT_MOVIES, 4, true,
-                "movie", "movies", "film", "cinema", "web series", "series", "season",
-                "box office", "ending explained", "movie recap", "netflix", "prime video",
+                "movie", "movies", "film", "cinema", "web series", "box office",
+                "ramayana", "मूवी", "फिल्म", "बॉलीवुड", "ट्रेलर", "टीज़र",
+                "ending explained", "movie recap", "netflix", "prime video",
                 "hotstar", "jiohotstar", "hbo", "imdb", "bollywood", "hollywood",
                 "tollywood", "mcu", "christopher nolan", "tarantino", "scorsese",
                 "oscar", "screenrant", "honest trailers", "filmi indian", "bnftv",
-                "comicverse", "pj explained", "men of culture", "deleted scenes",
+                "comicverse", "pj explained", "mohitverse", "flik verse", "men of culture", "deleted scenes",
                 "stranger things", "breaking bad", "game of thrones", "video essay",
                 "full movie", "taarak mehta", "tmkoc", "ooltah chashmah", "jethalal",
                 "gokuldham", "sunderlal", "bhide", "popatlal", "sony sab", "sab tv",
@@ -378,9 +386,15 @@ public final class PlaylistCategorizer {
                 "quad", "border clash", "lac", "loc", "cia", "mossad", "pentagon",
                 "palki sharma", "gravitas", "firstpost", "caspianreport", "reallifelore",
                 "johnny harris", "wendover", "studyiq", "study iq", "prashant dhawan",
+                "apni pathshala", "ankit awasthi", "ankit avasthi", "ankit bolt",
+                "do tok", "kiran naz", "world order", "qamar cheema", "najam sethi",
+                "trade deal", "historic trade", "eu india", "india canada", "trump modi",
+                "भारत", "ट्रंप", "मोदी", "डील", "रूस", "चीन", "पाकिस्तान", "अमेरिका",
+                "यूक्रेन", "इजरायल", "गाजा", "ईरान", "कनाडा", "जी20", "ब्रिक्स",
                 "worldview", "khan sir", "career247");
         addTerms(CAT_GEOPOLITICS, 3, true,
                 "geo", "ukraine", "russia", "china", "taiwan", "israel", "iran", "gaza",
+                "modi", "trump", "putin", "xi jinping", "jaishankar", "canada",
                 "military", "missile", "defense", "defence", "treaty", "sovereignty");
 
         // Politics
@@ -747,7 +761,11 @@ public final class PlaylistCategorizer {
         int len = text.length();
         for (int i = 0; i < len; i++) {
             char c = text.charAt(i);
-            if (Character.isLetterOrDigit(c)) {
+            int type = Character.getType(c);
+            if (Character.isLetterOrDigit(c)
+                    || type == Character.NON_SPACING_MARK
+                    || type == Character.COMBINING_SPACING_MARK
+                    || type == Character.ENCLOSING_MARK) {
                 current.append(Character.toLowerCase(c));
             } else if (c == '\'' && current.length() > 0 && i + 1 < len && Character.isLetter(text.charAt(i + 1))) {
                 // Keep contractions joined cleanly ("let's" -> "lets").
@@ -760,5 +778,48 @@ public final class PlaylistCategorizer {
             tokens.add(current.toString());
         }
         return tokens;
+    }
+
+    private static final Set<String> HINGLISH_MARKERS = new LinkedHashSet<>(Arrays.asList(
+            "kya", "kaise", "kyu", "kyon", "nahi", "hain", "hai", "mein", "aur", "bhi",
+            "gaya", "gya", "bhai", "yaar", "duniya", "bharat", "desh", "sarkar", "kaun",
+            "kaisa", "wala", "wali", "wale", "dekho", "suno", "karo", "hoga", "hogaya",
+            "samjho", "sach", "jhoot", "aaj", "abhi", "gazab", "gazabb", "behtareen", "khatarnak"
+    ));
+
+    /**
+     * Detects video language ({@link #LANG_HINDI}, {@link #LANG_ENGLISH}, or {@link #LANG_OTHER})
+     * from Unicode scripts and Hinglish markers.
+     */
+    public static String detectLanguage(String title, String channelName) {
+        String combined = (title == null ? "" : title) + " " + (channelName == null ? "" : channelName);
+        boolean hasOtherScript = false;
+        for (int i = 0, len = combined.length(); i < len; i++) {
+            char c = combined.charAt(i);
+            if (c >= '\u0900' && c <= '\u097F') {
+                return LANG_HINDI;
+            }
+            if ((c >= '\u0600' && c <= '\u06FF')
+                    || (c >= '\u4E00' && c <= '\u9FFF')
+                    || (c >= '\u3040' && c <= '\u30FF')
+                    || (c >= '\uAC00' && c <= '\uD7AF')
+                    || (c >= '\u0400' && c <= '\u04FF')) {
+                hasOtherScript = true;
+            }
+        }
+        if (hasOtherScript) {
+            return LANG_OTHER;
+        }
+        List<String> tokens = tokenizeAscii(combined);
+        int hinglishHits = 0;
+        for (int i = 0, n = tokens.size(); i < n; i++) {
+            if (HINGLISH_MARKERS.contains(tokens.get(i))) {
+                hinglishHits++;
+                if (hinglishHits >= 2) {
+                    return LANG_HINDI;
+                }
+            }
+        }
+        return LANG_ENGLISH;
     }
 }
