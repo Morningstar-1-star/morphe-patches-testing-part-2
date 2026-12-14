@@ -258,6 +258,10 @@ public final class GlassMenusPatch {
         if (popup == null) return;
         // Disable bouncy spring/overshoot popup animations across all feed and overflow menus.
         popup.setAnimationStyle(0);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            popup.setEnterTransition(null);
+            popup.setExitTransition(null);
+        }
         if (!isEnabled()) return;
 
         Utils.runOnMainThreadDelayed(() -> {
@@ -277,7 +281,9 @@ public final class GlassMenusPatch {
      * Its list is created when it is shown.
      */
     public static void onListPopupWindow(@Nullable ListPopupWindow popup) {
-        if (popup == null || !isEnabled()) return;
+        if (popup == null) return;
+        popup.setAnimationStyle(0);
+        if (!isEnabled()) return;
 
         try {
             View list = popup.getListView();
@@ -295,10 +301,22 @@ public final class GlassMenusPatch {
      */
     @RequiresApi(api = Build.VERSION_CODES.S)
     private static void applyToPopupContent(View content) {
+        disableOverscrollAndTransitions(content);
         View surface = content.getParent() instanceof View parent && parent.getBackground() != null
                 ? parent
                 : content;
+        disableOverscrollAndTransitions(surface);
         GlassSurface.apply(surface, CORNERS_AUTO);
+    }
+
+    private static void disableOverscrollAndTransitions(View view) {
+        view.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        if (view instanceof ViewGroup group) {
+            group.setLayoutTransition(null);
+            for (int i = 0, count = group.getChildCount(); i < count; i++) {
+                disableOverscrollAndTransitions(group.getChildAt(i));
+            }
+        }
     }
 
     /**

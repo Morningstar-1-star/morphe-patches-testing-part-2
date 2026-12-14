@@ -424,9 +424,6 @@ public final class AccountSwitchPlaybackKeeper {
         if (snap == null) {
             return;
         }
-        if (!oldAccount.equals(snap.account) && snap != pendingSwitchHandoff) {
-            return;
-        }
         if ((now - snap.updatedElapsedMs) > HANDOFF_TTL_MS) {
             return;
         }
@@ -474,9 +471,10 @@ public final class AccountSwitchPlaybackKeeper {
         }
 
         PlayerType type = PlayerType.getCurrent();
+        VideoState state = VideoState.getCurrent();
         boolean sameVideoOpen = handoff.videoId.equals(VideoInformation.getVideoId())
                 && type != null && !type.isNoneOrHidden() && type != PlayerType.INLINE_MINIMAL;
-        if (sameVideoOpen && VideoState.getCurrent() == VideoState.PLAYING) {
+        if (sameVideoOpen && (state == VideoState.PLAYING || state == VideoState.PAUSED)) {
             long currentPos = VideoInformation.getVideoTime();
             // If YouTube reloaded the same video from 0:00 in place, seek straight back without restarting.
             if (handoff.positionMs > 4_000L && currentPos < 2_500L && VideoInformation.getVideoLength() > 0L) {
@@ -489,6 +487,12 @@ public final class AccountSwitchPlaybackKeeper {
                 return;
             }
             if (attempt >= 8) {
+                if (handoff.nativeQueue != null && NativePlaylistQueuePatch.captureSessionQueue(handoff.videoId) == null) {
+                    NativePlaylistQueuePatch.prepareSessionQueue(handoff.nativeQueue, handoff.positionMs);
+                }
+                if (handoff.positionMs > 1_500L) {
+                    scheduleSeekAfterHandoff(handoff.videoId, handoff.positionMs, 0, 0);
+                }
                 pendingSwitchHandoff = null;
                 return;
             }

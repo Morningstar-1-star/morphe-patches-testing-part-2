@@ -18,7 +18,7 @@ import java.util.Map;
  */
 public final class SabrReadaheadPolicy {
 
-    public static final long MIN_READAHEAD_MS = 25_000L;
+    public static final long MIN_READAHEAD_MS = 40_000L;
     public static final long MAX_READAHEAD_MS = 120_000L;
     public static final long FORMAT_EXPIRATION_MS = 30_000L;
     /** Smooths keyframe bursts instead of sticking on peak segment bitrate for 30+ seconds. */
@@ -42,7 +42,7 @@ public final class SabrReadaheadPolicy {
     }
 
     public static long maxBufferedBytesForHeap(long maxHeapBytes) {
-        return Math.min(128L * 1024 * 1024, Math.max(32L * 1024 * 1024, maxHeapBytes / 4));
+        return Math.min(160L * 1024 * 1024, Math.max(64L * 1024 * 1024, maxHeapBytes / 4));
     }
 
     private static boolean isKnownAudioItag(int itag) {

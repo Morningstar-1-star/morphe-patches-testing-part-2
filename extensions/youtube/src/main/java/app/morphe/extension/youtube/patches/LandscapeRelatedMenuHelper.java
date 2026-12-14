@@ -229,8 +229,10 @@ public final class LandscapeRelatedMenuHelper {
         }
 
         ViewGroup overlayHost = findOverlayCompatibleContainer(cardGroup);
+        boolean directHost = false;
         if (overlayHost == null) {
-            return;
+            overlayHost = cardGroup;
+            directHost = true;
         }
 
         Context context = overlayHost.getContext();
@@ -251,7 +253,7 @@ public final class LandscapeRelatedMenuHelper {
         qLp.setMarginStart(gap);
         View queueBtn = createQuickActionIcon(context, 1,
                 str("morphe_queue_add_to_queue"), ownerCard,
-                meta -> enqueueVideo(meta.videoId), btnSize);
+                meta -> enqueueVideo(meta.videoId, true), btnSize);
         actionStrip.addView(queueBtn, qLp);
 
         LinearLayout.LayoutParams mLp = new LinearLayout.LayoutParams(btnSize, btnSize);
@@ -262,25 +264,39 @@ public final class LandscapeRelatedMenuHelper {
         actionStrip.addView(moreBtn, mLp);
 
         final int margin = Dim.dp(6);
-        ViewGroup.LayoutParams lp;
-        if (overlayHost instanceof FrameLayout) {
+        if (!directHost && overlayHost instanceof FrameLayout) {
             FrameLayout.LayoutParams flp = new FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
                     Gravity.TOP | Gravity.END);
             flp.setMargins(margin, margin, margin, margin);
-            lp = flp;
-        } else if (overlayHost instanceof RelativeLayout) {
+            overlayHost.addView(actionStrip, flp);
+        } else if (!directHost && overlayHost instanceof RelativeLayout) {
             RelativeLayout.LayoutParams rlp = new RelativeLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             rlp.addRule(RelativeLayout.ALIGN_PARENT_TOP);
             rlp.addRule(RelativeLayout.ALIGN_PARENT_END);
             rlp.setMargins(margin, margin, margin, margin);
-            lp = rlp;
+            overlayHost.addView(actionStrip, rlp);
         } else {
-            return;
+            // Litho ComponentHost or custom ViewGroup: add and position explicitly at top-right.
+            overlayHost.addView(actionStrip, new ViewGroup.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            final ViewGroup hostRef = overlayHost;
+            Runnable layoutStrip = () -> {
+                int hw = hostRef.getWidth();
+                if (hw <= 0) return;
+                actionStrip.measure(
+                        View.MeasureSpec.makeMeasureSpec(hw, View.MeasureSpec.AT_MOST),
+                        View.MeasureSpec.makeMeasureSpec(btnSize, View.MeasureSpec.EXACTLY));
+                int sw = actionStrip.getMeasuredWidth();
+                int sh = actionStrip.getMeasuredHeight();
+                int left = Math.max(margin, hw - sw - margin);
+                actionStrip.layout(left, margin, left + sw, margin + sh);
+                actionStrip.bringToFront();
+            };
+            overlayHost.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or_, ob) -> layoutStrip.run());
+            overlayHost.post(layoutStrip);
         }
-
-        overlayHost.addView(actionStrip, lp);
     }
 
     private static final int R_KEY_OWNER = 0x5A710001;
@@ -323,11 +339,11 @@ public final class LandscapeRelatedMenuHelper {
         return btn;
     }
 
-    private static void enqueueVideo(String videoId) {
+    private static void enqueueVideo(String videoId, boolean playLast) {
         if (AddToQueuePatch.isNativeQueueEnabled()) {
-            NativePlaylistQueuePatch.addThumbnailVideo(videoId, false);
+            NativePlaylistQueuePatch.addThumbnailVideo(videoId, playLast);
         } else {
-            LocalQueuePatch.add(videoId, false);
+            LocalQueuePatch.add(videoId, !playLast);
         }
     }
 
@@ -429,6 +445,11 @@ public final class LandscapeRelatedMenuHelper {
             Dialog[] dialogHolder = new Dialog[1];
 
             mainLayout.addView(createActionRow(context,
+                    str("morphe_downloads_title"), () -> {
+                        dismissQuietly(dialogHolder[0]);
+                        DownloadsPatch.downloadVideoWithoutAppButton(videoId);
+                    }));
+            mainLayout.addView(createActionRow(context,
                     str("morphe_landscape_action_save_watch_later"), () -> {
                         dismissQuietly(dialogHolder[0]);
                         saveToWatchLaterAsync(videoId);
@@ -436,12 +457,12 @@ public final class LandscapeRelatedMenuHelper {
             mainLayout.addView(createActionRow(context,
                     str("morphe_queue_play_next"), () -> {
                         dismissQuietly(dialogHolder[0]);
-                        LocalQueuePatch.add(videoId, true);
+                        enqueueVideo(videoId, false);
                     }));
             mainLayout.addView(createActionRow(context,
                     str("morphe_queue_play_last"), () -> {
                         dismissQuietly(dialogHolder[0]);
-                        LocalQueuePatch.add(videoId, false);
+                        enqueueVideo(videoId, true);
                     }));
             mainLayout.addView(createActionRow(context,
                     str("morphe_landscape_action_play_now"), () -> {

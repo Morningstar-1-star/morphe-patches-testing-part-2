@@ -199,6 +199,14 @@ final class SabrReadaheadLimit {
                             final long serverMs = value;
                             Logger.printDebug(() -> "Limiting SABR readahead from " + serverMs + "ms to " + limitMs + "ms");
                         }
+                    } else if (fieldNumber == POLICY_BACKOFF_TIME_MS_FIELD && value > 500L) {
+                        final int valueSize = position - valueStart;
+                        long written = 500L;
+                        for (int i = 0; i < valueSize; i++) {
+                            final int group = (int) (written & 0x7F);
+                            written >>>= 7;
+                            chunk.put(valueStart + i, (byte) (i < valueSize - 1 ? group | 0x80 : group));
+                        }
                     }
                 }
                 case WireFormat.WIRETYPE_LENGTH_DELIMITED -> {

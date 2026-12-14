@@ -25,8 +25,8 @@ public class SabrReadaheadPolicyTest {
 
         // Active stream bandwidth is 3750 + 20 = 3770 B/ms, NOT 125 + 750 + 3750 + 20 = 4645 B/ms.
         long limitMs = policy.getReadaheadLimitMs(3_200L);
-        long budgetBytes = 128L * 1024 * 1024;
-        long expectedMs = Math.round(budgetBytes / 3_770.0);
+        long budgetBytes = SabrReadaheadPolicy.maxBufferedBytesForHeap(512L * 1024 * 1024);
+        long expectedMs = Math.max(SabrReadaheadPolicy.MIN_READAHEAD_MS, Math.round(budgetBytes / 3_770.0));
 
         assertEquals(expectedMs, limitMs);
         assertTrue("Expected 4K readahead >= 20000ms, got " + limitMs, limitMs >= 20_000L);

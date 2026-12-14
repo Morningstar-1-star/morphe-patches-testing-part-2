@@ -3314,13 +3314,12 @@ public class FeedCardLayoutPatch {
         }
         ButtonViewModel menuButton = metadata.getMenuButton().getButtonViewModel();
         String iconName = menuButton.getIconName();
-        boolean isHorizontalIcon = iconName != null && (
-                iconName.contains("HORIZ")
-                        || iconName.contains("horiz")
-                        || iconName.contains("HORIZONTAL")
-                        || iconName.contains("horizontal")
-        );
-        if (!isHorizontalIcon) {
+        boolean isAlreadyVertical = "MORE_VERT".equals(iconName)
+                || (iconName != null && (iconName.contains("VERT") || iconName.contains("vert")));
+        if (isAlreadyVertical) {
+            return null;
+        }
+        if ((iconName == null || iconName.isEmpty()) && !menuButton.hasImage()) {
             return null;
         }
         ButtonViewModel verticalButton = menuButton.toBuilder()
