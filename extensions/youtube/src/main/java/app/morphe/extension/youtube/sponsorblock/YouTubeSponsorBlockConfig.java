@@ -25,6 +25,7 @@ import app.morphe.extension.shared.settings.Setting;
 import app.morphe.extension.shared.settings.StringSetting;
 import app.morphe.extension.shared.sponsorblock.SegmentPlaybackController;
 import app.morphe.extension.shared.sponsorblock.SponsorBlockApi;
+import app.morphe.extension.shared.sponsorblock.SponsorBlockBufferPlanner;
 import app.morphe.extension.shared.sponsorblock.SponsorBlockApi.CategorySettingsProvider;
 import app.morphe.extension.shared.sponsorblock.SponsorBlockApi.ChannelWhitelistAdapter;
 import app.morphe.extension.shared.sponsorblock.SponsorBlockApi.Configuration;
@@ -78,6 +79,7 @@ public final class YouTubeSponsorBlockConfig implements Configuration {
                     SegmentPlaybackController.onPlayerTypeChanged());
 
             VideoInformation.onChannelIdChange.addObserver(SegmentPlaybackController::onChannelIdChange);
+            SponsorBlockBufferPlanner.setEnabled(Settings.SB_SKIP_BUFFER_PRELOAD.get());
 
             // Mirrors the side effects the legacy SponsorBlockPreferenceGroup applied from its
             // updateUI() pass when the user changed an SB setting.
@@ -103,6 +105,8 @@ public final class YouTubeSponsorBlockConfig implements Configuration {
         } else if (key.equals(Settings.SB_SQUARE_LAYOUT.key)
                 || key.equals(Settings.SB_COMPACT_SKIP_BUTTON.key)) {
             SponsorBlockViewController.updateLayout();
+        } else if (key.equals(Settings.SB_SKIP_BUFFER_PRELOAD.key)) {
+            SponsorBlockBufferPlanner.setEnabled(Settings.SB_SKIP_BUFFER_PRELOAD.get());
         }
     }
 
@@ -144,7 +148,15 @@ public final class YouTubeSponsorBlockConfig implements Configuration {
                             && VideoInformation.getVideoLength() > preSkipMs + 1_000L) {
                         VideoInformation.seekTo(preSkipMs);
                     }
-                }, 180L);
+                }, 60L);
+                Utils.runOnMainThreadDelayed(() -> {
+                    if (videoId.equals(VideoInformation.getVideoId())
+                            && VideoInformation.getVideoTime() >= 0L
+                            && VideoInformation.getVideoTime() < 2_500L
+                            && VideoInformation.getVideoLength() > preSkipMs + 1_000L) {
+                        VideoInformation.seekTo(preSkipMs);
+                    }
+                }, 220L);
             }
         }
     }

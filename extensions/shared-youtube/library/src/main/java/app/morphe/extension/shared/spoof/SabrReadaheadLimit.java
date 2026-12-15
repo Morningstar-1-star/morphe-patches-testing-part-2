@@ -21,6 +21,7 @@ import java.util.Map;
 import java.util.WeakHashMap;
 
 import app.morphe.extension.shared.Logger;
+import app.morphe.extension.shared.sponsorblock.SponsorBlockBufferPlanner;
 
 /**
  * Limits how much media SABR streams buffer ahead of the playback position.
@@ -144,7 +145,12 @@ final class SabrReadaheadLimit {
      * @return The largest readahead that fits in the heap, or the max readahead if the bitrate is not known yet.
      */
     private static long getReadaheadLimitMs() {
-        return readaheadPolicy.getReadaheadLimitMs(SystemClock.elapsedRealtime());
+        long limit = readaheadPolicy.getReadaheadLimitMs(SystemClock.elapsedRealtime());
+        long sbCapMs = SponsorBlockBufferPlanner.getActiveCapMs();
+        if (sbCapMs > 0L) {
+            return Math.min(limit, sbCapMs);
+        }
+        return limit;
     }
 
     /**

@@ -83,20 +83,91 @@ public final class LandscapeRelatedMenuHelper {
     private static boolean isLandscapeFullscreenPlayer(View view) {
         return PlayerType.getCurrent() == PlayerType.WATCH_WHILE_FULLSCREEN
                 && view.getResources().getConfiguration().orientation == Configuration.ORIENTATION_LANDSCAPE
-                && !isInsideQueueOrSheet(view);
+                && !isExcludedLandscapeContainer(view);
     }
 
-    private static boolean isInsideQueueOrSheet(View view) {
+    private static boolean isExcludedLandscapeContainer(View view) {
+        // Exclude full-width Suggested Video / Up Next endscreen cards.
+        int screenWidth = view.getResources().getDisplayMetrics().widthPixels;
+        if (view.getWidth() > 0 && screenWidth > 0 && view.getWidth() > (screenWidth * 58) / 100) {
+            return true;
+        }
+        if (hasEndscreenText(view, 0)) {
+            return true;
+        }
+
         ViewParent p = view.getParent();
-        for (int i = 0; p != null && i < 12; i++) {
-            String name = p.getClass().getName();
-            if (name.contains("BottomSheet")
-                    || name.contains("Playlist")
-                    || name.contains("Queue")
-                    || name.contains("SheetBottom")) {
+        for (int i = 0; p != null && i < 16; i++) {
+            String name = p.getClass().getName().toLowerCase(java.util.Locale.ROOT);
+            if (name.contains("bottomsheet")
+                    || name.contains("playlist")
+                    || name.contains("queue")
+                    || name.contains("sheetbottom")
+                    || name.contains("autonav")
+                    || name.contains("endscreen")
+                    || name.contains("suggested")) {
                 return true;
             }
+            if (p instanceof View pv) {
+                int id = pv.getId();
+                if (id != View.NO_ID) {
+                    try {
+                        String entry = pv.getResources().getResourceEntryName(id)
+                                .toLowerCase(java.util.Locale.ROOT);
+                        if (entry.contains("playlist")
+                                || entry.contains("queue")
+                                || entry.contains("set_content")
+                                || entry.contains("autonav")
+                                || entry.contains("endscreen")
+                                || entry.contains("suggested")
+                                || entry.contains("countdown")
+                                || entry.contains("up_next")
+                                || entry.contains("engagement_panel")) {
+                            return true;
+                        }
+                    } catch (Exception ignored) {
+                    }
+                }
+                // Landscape playlist/queue side panel uses a vertical RecyclerView;
+                // swipe-up related videos use a horizontal strip/carousel.
+                if (pv instanceof android.support.v7.widget.RecyclerView rv) {
+                    boolean canScrollV = rv.canScrollVertically(1) || rv.canScrollVertically(-1);
+                    boolean canScrollH = rv.canScrollHorizontally(1) || rv.canScrollHorizontally(-1);
+                    if (canScrollV && !canScrollH) {
+                        return true;
+                    }
+                }
+                if (pv.getWidth() > 0 && screenWidth > 0 && pv.getWidth() > (screenWidth * 58) / 100
+                        && hasEndscreenText(pv, 0)) {
+                    return true;
+                }
+            }
             p = p.getParent();
+        }
+        return false;
+    }
+
+    private static boolean hasEndscreenText(View view, int depth) {
+        if (depth > 3) {
+            return false;
+        }
+        if (view instanceof TextView tv) {
+            CharSequence cs = tv.getText();
+            if (cs != null) {
+                String text = cs.toString().trim();
+                if (text.equalsIgnoreCase("Play now")
+                        || text.equalsIgnoreCase("Suggested video")
+                        || text.equalsIgnoreCase("Up next")) {
+                    return true;
+                }
+            }
+        }
+        if (view instanceof ViewGroup group) {
+            for (int i = 0, count = group.getChildCount(); i < count; i++) {
+                if (hasEndscreenText(group.getChildAt(i), depth + 1)) {
+                    return true;
+                }
+            }
         }
         return false;
     }
@@ -512,7 +583,7 @@ public final class LandscapeRelatedMenuHelper {
         return row;
     }
 
-    private static void saveToWatchLaterAsync(String videoId) {
+    public static void saveToWatchLaterAsync(String videoId) {
         Utils.runOnBackgroundThread(() -> {
             try {
                 SaveToWatchLaterRequest request = SaveToWatchLaterRequest.fetchRequest(

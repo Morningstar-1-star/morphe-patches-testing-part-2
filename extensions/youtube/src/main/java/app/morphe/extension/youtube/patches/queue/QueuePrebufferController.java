@@ -34,7 +34,7 @@ import app.morphe.extension.youtube.shared.ShortsPlayerState;
  */
 public final class QueuePrebufferController {
 
-    private static final long MIN_PLAYED_BEFORE_PREBUFFER_MS = 12_000L;
+    private static final long MIN_PLAYED_BEFORE_PREBUFFER_MS = 3_000L;
     private static final int MAX_PREBUFFER_CACHE = 64;
     private static final Map<String, Long> PREBUFFERED_START_MS =
             Collections.synchronizedMap(new LinkedHashMap<String, Long>(32, 0.75f, true) {

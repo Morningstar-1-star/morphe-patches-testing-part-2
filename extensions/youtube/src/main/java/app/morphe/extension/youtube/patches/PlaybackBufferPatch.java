@@ -7,6 +7,7 @@
 
 package app.morphe.extension.youtube.patches;
 
+import app.morphe.extension.shared.sponsorblock.SponsorBlockBufferPlanner;
 import app.morphe.extension.youtube.settings.Settings;
 
 @SuppressWarnings("unused")
@@ -52,7 +53,11 @@ public class PlaybackBufferPatch {
      * Dividing the buffered duration is the same as multiplying the duration limits.
      */
     public static long scaleBufferedDurationUs(long bufferedUs) {
-        return Settings.PLAYBACK_BUFFER_SIZE.get().scaleBufferedDurationUs(bufferedUs);
+        long normalScaled = Settings.PLAYBACK_BUFFER_SIZE.get().scaleBufferedDurationUs(bufferedUs);
+        long sbCapMs = Settings.SB_ENABLED.get() && Settings.SB_SKIP_BUFFER_PRELOAD.get()
+                ? SponsorBlockBufferPlanner.getActiveCapMs()
+                : SponsorBlockBufferPlanner.UNLIMITED_CAP_MS;
+        return SponsorBlockBufferPlanner.applyLoadControlCap(bufferedUs, normalScaled, sbCapMs);
     }
 
     /**
