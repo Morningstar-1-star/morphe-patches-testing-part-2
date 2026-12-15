@@ -131,8 +131,9 @@ public final class LandscapeRelatedMenuHelper {
                 // Landscape playlist/queue side panel uses a vertical RecyclerView;
                 // swipe-up related videos use a horizontal strip/carousel.
                 if (pv instanceof android.support.v7.widget.RecyclerView rv) {
-                    var lm = rv.getLayoutManager();
-                    if (lm != null && lm.canScrollVertically() && !lm.canScrollHorizontally()) {
+                    boolean canScrollV = rv.canScrollVertically(1) || rv.canScrollVertically(-1);
+                    boolean canScrollH = rv.canScrollHorizontally(1) || rv.canScrollHorizontally(-1);
+                    if (canScrollV && !canScrollH) {
                         return true;
                     }
                 }
@@ -582,7 +583,7 @@ public final class LandscapeRelatedMenuHelper {
         return row;
     }
 
-    private static void saveToWatchLaterAsync(String videoId) {
+    public static void saveToWatchLaterAsync(String videoId) {
         Utils.runOnBackgroundThread(() -> {
             try {
                 SaveToWatchLaterRequest request = SaveToWatchLaterRequest.fetchRequest(

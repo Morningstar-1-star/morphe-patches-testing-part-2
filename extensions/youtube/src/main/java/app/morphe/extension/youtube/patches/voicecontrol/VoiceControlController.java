@@ -60,14 +60,13 @@ import java.util.regex.Pattern;
 
 import app.morphe.extension.shared.Logger;
 import app.morphe.extension.shared.Utils;
-import app.morphe.extension.shared.innertube.utils.AuthUtils;
 import app.morphe.extension.shared.sponsorblock.SegmentPlaybackController;
 import app.morphe.extension.shared.sponsorblock.objects.SponsorSegment;
 import app.morphe.extension.shared.ui.Dim;
+import app.morphe.extension.youtube.patches.LandscapeRelatedMenuHelper;
 import app.morphe.extension.youtube.patches.LoadVideoPatch;
 import app.morphe.extension.youtube.patches.VideoInformation;
 import app.morphe.extension.youtube.patches.playlisttags.PlaylistTagsExplorerSheet;
-import app.morphe.extension.youtube.patches.utils.requests.SaveToWatchLaterRequest;
 import app.morphe.extension.youtube.patches.voicecontrol.VoiceCommandParser.ActionType;
 import app.morphe.extension.youtube.patches.voicecontrol.VoiceCommandParser.ListenMode;
 import app.morphe.extension.youtube.patches.voicecontrol.VoiceCommandParser.ParsedCommand;
@@ -513,7 +512,7 @@ public final class VoiceControlController {
         RecyclerView rv = findLargestVisibleRecyclerView(group);
         if (rv != null) {
             int dy = Math.round(rv.getHeight() * 0.72f) * direction;
-            rv.smoothScrollBy(0, dy);
+            rv.scrollBy(0, dy);
             return;
         }
         ScrollView sv = findLargestVisibleScrollView(group);
@@ -528,7 +527,7 @@ public final class VoiceControlController {
         if (!(root instanceof ViewGroup group)) return;
         RecyclerView rv = findLargestVisibleRecyclerView(group);
         if (rv != null) {
-            rv.smoothScrollToPosition(0);
+            rv.scrollBy(0, -100_000);
             return;
         }
         ScrollView sv = findLargestVisibleScrollView(group);
@@ -554,13 +553,7 @@ public final class VoiceControlController {
     private static void saveCurrentToWatchLater() {
         String videoId = VideoInformation.getVideoId();
         if (videoId == null || videoId.isEmpty()) return;
-        Utils.submitOnBackgroundThread(() -> {
-            boolean ok = SaveToWatchLaterRequest.saveToWatchLater(
-                    videoId, AuthUtils.getAuthHeaders());
-            Utils.runOnMainThread(() -> Utils.showToastShort(
-                    str(ok ? "morphe_landscape_saved_watch_later" : "morphe_landscape_save_failed")));
-            return null;
-        });
+        LandscapeRelatedMenuHelper.saveToWatchLaterAsync(videoId);
     }
 
     private static void openSearchQuery(Activity activity, @Nullable String query) {
