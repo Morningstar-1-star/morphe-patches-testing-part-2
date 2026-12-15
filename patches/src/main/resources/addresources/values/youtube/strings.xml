@@ -125,6 +125,7 @@ Second \"item\" text"</string>
     <string name="morphe_comment_tags_copy">Copy comment</string>
     <string name="morphe_comment_tags_copied">Comment copied to clipboard</string>
     <string name="morphe_timed_comments_sheet_title">Timed comments button</string>
+    <string name="morphe_timed_comments_sheet_summary">Show a clock button in the comments header to open live-synced timed comments with an interactive timeline seekbar.</string>
     <string name="morphe_timed_comments_sheet_summary_on">Show a clock button in the comments header to open live-synced timed comments with an interactive timeline seekbar.</string>
     <string name="morphe_timed_comments_sheet_summary_off">Hide the timed comments button in the comments header.</string>
     <string name="morphe_timed_comments_title">Timed comments</string>
@@ -1594,6 +1595,7 @@ To show the \'Audio Track\' menu, change \'Spoof video streams\' to any client e
     <string name="morphe_miniplayer_glass_summary">Shows the miniplayer as translucent glass with rounded corners, like the glass navigation bar. Requires the glass navigation bar</string>
     <string name="morphe_miniplayer_hide_overlay_buttons_title">Hide overlay buttons</string>
     <string name="morphe_miniplayer_top_left_play_pause_title">Top-left play/pause button</string>
+    <string name="morphe_miniplayer_top_left_play_pause_summary">Always show the play/pause button at the top-left of the floating miniplayer.</string>
     <string name="morphe_miniplayer_top_left_play_pause_summary_on">Always show the play/pause button at the top-left of the floating miniplayer.</string>
     <string name="morphe_miniplayer_top_left_play_pause_summary_off">Use default YouTube miniplayer overlay controls.</string>
     <string name="morphe_miniplayer_hide_title_title">Hide title and channel</string>
@@ -1665,6 +1667,7 @@ To show the \'Audio Track\' menu, change \'Spoof video streams\' to any client e
     <string name="morphe_niconico_comments_timed_comments_with_replay_title">Show timed comments with chat replay</string>
     <string name="morphe_niconico_comments_timed_comments_with_replay_summary">On replays of live streams and Premieres, timed comments are also shown with the chat</string>
     <string name="morphe_niconico_comments_side_chat_layout_title">Right-side live chat layout</string>
+    <string name="morphe_niconico_comments_side_chat_layout_summary">Comments scroll bottom-to-top inside a compact panel on the right side instead of across the full screen.</string>
     <string name="morphe_niconico_comments_side_chat_layout_summary_on">Comments scroll bottom-to-top inside a compact panel on the right side instead of across the full screen.</string>
     <string name="morphe_niconico_comments_side_chat_layout_summary_off">Use the classic horizontal scrolling Niconico comments layout.</string>
     <string name="morphe_niconico_comments_travel_duration_title">Travel duration</string>
