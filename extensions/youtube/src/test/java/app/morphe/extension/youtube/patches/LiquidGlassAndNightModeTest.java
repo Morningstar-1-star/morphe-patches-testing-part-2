@@ -55,12 +55,14 @@ public class LiquidGlassAndNightModeTest {
         assertEquals(0, (neutral >> 8) & 0xFF);
         assertEquals(0, neutral & 0xFF);
 
-        // Warm tint shifts R > G > B (=0).
+        // AMOLED-safe scrim stays pure black even with warm enabled; warmth applies via ColorMatrix filter.
         int warm = NightModeOverlay.computeScrimColor(50, true, 100, false);
         int r = (warm >> 16) & 0xFF;
         int g = (warm >> 8) & 0xFF;
         int b = warm & 0xFF;
-        assertTrue(r > g && g > 0 && b == 0);
+        assertEquals(0, r);
+        assertEquals(0, g);
+        assertEquals(0, b);
 
         // HDR safety clamp restricts maximum alpha to <= 70% even when slider is at 85%.
         int hdrMax = NightModeOverlay.computeScrimColor(85, false, 45, true);
