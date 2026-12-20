@@ -128,9 +128,14 @@ public class SpoofVideoStreamsPatch {
     private static final long MAX_STREAM_RANGE_LENGTH = 10 * 1024 * 1024;
 
     /**
-     * Tracks priority open markers with exit cleanup + TTL, and per-DataSource limited stream ranges.
+     * If the next network request built on the thread is opened through a priority data source.
      */
-    private static final PlainStreamRangeState plainStreamRangeState = new PlainStreamRangeState();
+    private static final ThreadLocal<Boolean> priorityDataSourceOpenOnThread = ThreadLocal.withInitial(() -> false);
+
+    /**
+     * If the last request built on the thread is of a shortened stream range.
+     */
+    private static final ThreadLocal<Boolean> streamRangeLimitedOnThread = ThreadLocal.withInitial(() -> false);
 
     /**
      * UMP part type of SABR error. The server can send it instead of the media of a plain stream range.
@@ -149,19 +154,6 @@ public class SpoofVideoStreamsPatch {
          * Position of the buffer when the current read of the response started.
          */
         int readStart;
-        /**
-         * Bytes copied into the caller buffer during the current read call.
-         */
-        int lastReadBytes;
-        /**
-         * Whether the next {@code CronetDataSource.read} should update {@link #plainStreamRangeState}
-         * for its DataSource instance (ensures reused DataSources clear prior limit flags).
-         */
-        boolean pendingStreamBind;
-        /**
-         * Whether the newly built stream had its range shortened by {@link #limitPlainStreamRange(String)}.
-         */
-        boolean pendingStreamLimited;
         /**
          * If the response starts with a SABR error.
          */
@@ -892,15 +884,7 @@ public class SpoofVideoStreamsPatch {
      * Only saved videos are transferred through a priority data source.
      */
     public static void onPriorityDataSourceOpen() {
-        plainStreamRangeState.markPriorityDataSourceOpen(SystemClock.elapsedRealtime());
-    }
-
-    /**
-     * Injection point.
-     * Clears the priority data source open marker when {@code PriorityDataSource.open} returns.
-     */
-    public static void onPriorityDataSourceOpenExit() {
-        plainStreamRangeState.clearPriorityDataSourceOpen();
+        priorityDataSourceOpenOnThread.set(true);
     }
 
     /**
@@ -922,8 +906,9 @@ public class SpoofVideoStreamsPatch {
     public static String limitPlainStreamRange(@Nullable String url) {
         try {
             // A request is built and read on the same thread.
-            final boolean priorityDataSource =
-                    plainStreamRangeState.consumePriorityDataSourceOpen(SystemClock.elapsedRealtime());
+            final boolean priorityDataSource = Boolean.TRUE.equals(priorityDataSourceOpenOnThread.get());
+            priorityDataSourceOpenOnThread.set(false);
+            streamRangeLimitedOnThread.set(false);
             StreamResponse response = Objects.requireNonNull(streamResponseOnThread.get());
             if (response.transfer != null) {
                 // The previous response of the thread ended before its range did, or its range has no end.
@@ -933,9 +918,6 @@ public class SpoofVideoStreamsPatch {
             response.retryWithoutUmp = false;
             response.checkFirstPart = false;
             response.sabrError = false;
-            response.lastReadBytes = 0;
-            response.pendingStreamBind = true;
-            response.pendingStreamLimited = false;
             if (url == null || !isPlainStreamRequest(url)) {
                 return url;
             }
@@ -980,7 +962,7 @@ public class SpoofVideoStreamsPatch {
 
             String limitedRange = start + "-" + limitedEnd;
             Logger.printDebug(() -> "Limiting stream range: " + range + " to: " + limitedRange);
-            response.pendingStreamLimited = true;
+            streamRangeLimitedOnThread.set(true);
             return url.substring(0, rangeIndex) + "range=" + limitedRange + url.substring(rangeEndIndex);
         } catch (Exception ex) {
             Logger.printException(() -> "limitPlainStreamRange failure", ex);
@@ -988,61 +970,29 @@ public class SpoofVideoStreamsPatch {
         }
     }
 
-    private static void bindStreamRangeToDataSource(@Nullable Object dataSource, StreamResponse response) {
-        if (!response.pendingStreamBind) {
-            return;
-        }
-        response.pendingStreamBind = false;
-        if (response.pendingStreamLimited) {
-            plainStreamRangeState.markDataSourceLimited(dataSource);
-        } else {
-            plainStreamRangeState.consumeDataSourceLimited(dataSource);
-            plainStreamRangeState.consumeLimitedRangeExhausted(dataSource);
-        }
-        response.pendingStreamLimited = false;
-    }
-
     /**
-     * Injection point called at the start of {@code CronetDataSource.read}.
+     * Injection point.
+     * <p>
+     * Called when the response of a network request is read.
+     * A response of a shortened range ends before the requested range does, and the app takes that
+     * as the end of the stream. If this is true, the app pauses the transfer instead, and continues it
+     * from the last byte it got.
+     *
+     * @param remainingBytes Bytes of the response that are not read yet.
+     * @return If the response of a shortened range has ended, and the rest of the range must be requested.
      */
-    public static boolean shouldPauseStreamBeforeRead(@Nullable Object dataSource, long remainingBytes) {
-        StreamResponse response = Objects.requireNonNull(streamResponseOnThread.get());
-        bindStreamRangeToDataSource(dataSource, response);
-        if (remainingBytes != 0) {
+    public static boolean isLimitedStreamRangeFinished(long remainingBytes) {
+        if (remainingBytes == 0) {
+            StreamResponse response = Objects.requireNonNull(streamResponseOnThread.get());
+            if (response.transfer != null) {
+                response.endTransfer();
+            }
+        }
+        if (remainingBytes != 0 || !Boolean.TRUE.equals(streamRangeLimitedOnThread.get())) {
             return false;
         }
-        if (response.transfer != null) {
-            response.endTransfer();
-        }
-        if (plainStreamRangeState.consumeLimitedRangeExhausted(dataSource)
-                || plainStreamRangeState.consumeDataSourceLimited(dataSource)) {
-            Logger.printDebug(() -> "Requesting the rest of the shortened stream range");
-            return true;
-        }
-        return false;
-    }
 
-    /**
-     * Injection point called after {@code CronetDataSource.read} clears its remaining byte counter.
-     * Defers pausing if bytes were just copied into the buffer on this call so the caller receives them.
-     */
-    public static boolean shouldPauseStreamAfterRemainingCleared(@Nullable Object dataSource, long remainingBytes) {
-        if (remainingBytes != 0) {
-            return false;
-        }
-        StreamResponse response = Objects.requireNonNull(streamResponseOnThread.get());
-        bindStreamRangeToDataSource(dataSource, response);
-        if (response.transfer != null) {
-            response.endTransfer();
-        }
-        if (!plainStreamRangeState.consumeDataSourceLimited(dataSource)) {
-            return false;
-        }
-        if (response.lastReadBytes > 0) {
-            // Preserve the bytes just transferred in this read call; pause on the next read entry.
-            plainStreamRangeState.markLimitedRangeExhausted(dataSource);
-            return false;
-        }
+        streamRangeLimitedOnThread.set(false);
         Logger.printDebug(() -> "Requesting the rest of the shortened stream range");
         return true;
     }
@@ -1053,8 +1003,9 @@ public class SpoofVideoStreamsPatch {
      */
     public static void onStreamResponseReadStart(ByteBuffer buffer) {
         StreamResponse response = Objects.requireNonNull(streamResponseOnThread.get());
-        response.readStart = buffer.position();
-        response.lastReadBytes = 0;
+        if (response.checkFirstPart || response.transfer != null) {
+            response.readStart = buffer.position();
+        }
     }
 
     /**
@@ -1066,14 +1017,10 @@ public class SpoofVideoStreamsPatch {
      */
     public static void onStreamResponseRead(ByteBuffer buffer) {
         StreamResponse response = Objects.requireNonNull(streamResponseOnThread.get());
-        final int bytesRead = buffer.position() - response.readStart;
-        if (bytesRead > 0) {
-            response.lastReadBytes = bytesRead;
-            if (response.transfer != null) {
-                response.onTransferRead(bytesRead);
-            }
+        if (response.transfer != null && buffer.position() > response.readStart) {
+            response.onTransferRead(buffer.position() - response.readStart);
         }
-        if (!response.checkFirstPart || bytesRead <= 0) {
+        if (!response.checkFirstPart || buffer.position() <= response.readStart) {
             return;
         }
 

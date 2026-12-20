@@ -100,7 +100,6 @@ import app.morphe.extension.youtube.patches.OpenVideosFullscreenHookPatch.OpenFu
 import app.morphe.extension.youtube.patches.PictureinPictureButtonPatch.PipButtonPatchAvailability;
 import app.morphe.extension.youtube.patches.PlaybackBufferPatch.PlaybackBufferSize;
 import app.morphe.extension.youtube.patches.NightModeOverlay.ColorFilterPreset;
-import app.morphe.extension.youtube.patches.voicecontrol.VoiceCommandParser.ListenMode;
 import app.morphe.extension.youtube.patches.PlaybackInFeedsPatch;
 import app.morphe.extension.youtube.patches.RestoreOldVideoActionBarPatch.VideoActionBarLayout;
 import app.morphe.extension.youtube.patches.ShortsActionButtonsPatch.DownloadActionButtonAvailability;
@@ -284,9 +283,6 @@ public class Settings extends SharedYouTubeSettings {
     public static final StringSetting FEED_MENU_BUTTON_DESCRIPTION = new StringSetting("morphe_feed_menu_button_description", "", false, false);
     public static final BooleanSetting PLAYLIST_WIDE_DRAG_HANDLES = new BooleanSetting("morphe_playlist_wide_drag_handles", TRUE);
     public static final BooleanSetting PLAYLIST_HIDE_REMOVAL_SNACKBAR = new BooleanSetting("morphe_playlist_hide_removal_snackbar", FALSE);
-    public static final BooleanSetting VOICE_CONTROL_ENABLED = new BooleanSetting("morphe_voice_control_enabled", TRUE);
-    public static final EnumSetting<ListenMode> VOICE_CONTROL_MODE = new EnumSetting<>("morphe_voice_control_mode", ListenMode.WAKE_WORD, parent(VOICE_CONTROL_ENABLED));
-    public static final StringSetting VOICE_CONTROL_WAKE_WORD = new StringSetting("morphe_voice_control_wake_word", "tube", parent(VOICE_CONTROL_ENABLED));
     public static final BooleanSetting PLAYLIST_LONG_PRESS_DRAG = new BooleanSetting("morphe_playlist_long_press_drag", FALSE);
     public static final BooleanSetting POST_IMAGE_DOWNLOAD = new BooleanSetting("morphe_post_image_download", TRUE, true);
     public static final BooleanSetting OPEN_POST_IMAGES_FULLSCREEN = new BooleanSetting("morphe_open_post_images_fullscreen", FALSE, true);

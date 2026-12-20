@@ -21,7 +21,6 @@ import java.util.Map;
 import java.util.WeakHashMap;
 
 import app.morphe.extension.shared.Logger;
-import app.morphe.extension.shared.sponsorblock.SponsorBlockBufferPlanner;
 
 /**
  * Limits how much media SABR streams buffer ahead of the playback position.
@@ -79,8 +78,7 @@ final class SabrReadaheadLimit {
      * Bytes per millisecond of media of the recently received formats, by itag.
      * The formats of all streams are counted together, which can only lower the limit.
      */
-    private static final SabrReadaheadPolicy readaheadPolicy =
-            new SabrReadaheadPolicy(Runtime.getRuntime().maxMemory());
+    private static final Map<Integer, FormatBitrate> bitrates = new HashMap<>();
 
     private static long lastLoggedLimitMs;
 
@@ -135,7 +133,15 @@ final class SabrReadaheadLimit {
             }
 
             final double bytesPerMs = (double) contentLength / durationMs;
-            readaheadPolicy.recordFormatBitrate(itag, bytesPerMs, SystemClock.elapsedRealtime());
+            synchronized (bitrates) {
+                FormatBitrate bitrate = bitrates.get(itag);
+                if (bitrate == null) {
+                    bitrate = new FormatBitrate();
+                    bitrates.put(itag, bitrate);
+                }
+                bitrate.bytesPerMs = Math.max(bytesPerMs, bitrate.bytesPerMs * BITRATE_DECAY);
+                bitrate.receivedTime = SystemClock.elapsedRealtime();
+            }
         } catch (IOException ex) {
             Logger.printInfo(() -> "Could not read media header", ex);
         }
@@ -145,12 +151,23 @@ final class SabrReadaheadLimit {
      * @return The largest readahead that fits in the heap, or the max readahead if the bitrate is not known yet.
      */
     private static long getReadaheadLimitMs() {
-        long limit = readaheadPolicy.getReadaheadLimitMs(SystemClock.elapsedRealtime());
-        long sbCapMs = SponsorBlockBufferPlanner.getActiveCapMs();
-        if (sbCapMs > 0L) {
-            return Math.min(limit, sbCapMs);
+        final long now = SystemClock.elapsedRealtime();
+        double bytesPerMs = 0;
+        synchronized (bitrates) {
+            Iterator<FormatBitrate> iterator = bitrates.values().iterator();
+            while (iterator.hasNext()) {
+                FormatBitrate bitrate = iterator.next();
+                if (now - bitrate.receivedTime > FORMAT_EXPIRATION_MS) {
+                    iterator.remove();
+                } else {
+                    bytesPerMs += bitrate.bytesPerMs;
+                }
+            }
         }
-        return limit;
+        if (bytesPerMs <= 0) {
+            return MAX_READAHEAD_MS;
+        }
+        return Math.max(MIN_READAHEAD_MS, Math.min(MAX_READAHEAD_MS, (long) (MAX_BUFFERED_BYTES / bytesPerMs)));
     }
 
     /**
@@ -204,14 +221,6 @@ final class SabrReadaheadLimit {
                             lastLoggedLimitMs = limitMs;
                             final long serverMs = value;
                             Logger.printDebug(() -> "Limiting SABR readahead from " + serverMs + "ms to " + limitMs + "ms");
-                        }
-                    } else if (fieldNumber == POLICY_BACKOFF_TIME_MS_FIELD && value > 500L) {
-                        final int valueSize = position - valueStart;
-                        long written = 500L;
-                        for (int i = 0; i < valueSize; i++) {
-                            final int group = (int) (written & 0x7F);
-                            written >>>= 7;
-                            chunk.put(valueStart + i, (byte) (i < valueSize - 1 ? group | 0x80 : group));
                         }
                     }
                 }
