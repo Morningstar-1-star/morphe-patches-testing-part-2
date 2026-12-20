@@ -40,7 +40,6 @@ import app.morphe.patches.shared.misc.request.buildRequestPatch
 import app.morphe.patches.shared.misc.request.hookBuildRequest
 import app.morphe.patches.shared.misc.request.hookMediaRequest
 import app.morphe.patches.shared.misc.request.hookMediaResponseChunk
-import app.morphe.patches.shared.misc.request.mediaRequestPatch
 import app.morphe.util.ResourceGroup
 import app.morphe.util.copyResources
 import app.morphe.util.findInstructionIndicesReversedOrThrow
@@ -123,14 +122,13 @@ internal fun spoofVideoStreamsPatch(
     dependsOn(
         fixProtoLibraryPatch,
         spoofVideoStreamsResourcePatch,
-        buildRequestPatch,
-        mediaRequestPatch
+        buildRequestPatch
     )
 
     execute {
         mainActivityFingerprint.method.addInstruction(
             0,
-            "invoke-static/range { p0 .. p0 }, $EXTENSION_WEBVIEW_CHECK_CLASS->showDialogIfNeeded(Landroid/app/Activity;)V"
+            "invoke-static { p0 }, $EXTENSION_WEBVIEW_CHECK_CLASS->showDialogIfNeeded(Landroid/app/Activity;)V"
         )
 
         mainActivityOnCreateFingerprints.forEach { fingerprint ->
@@ -388,7 +386,7 @@ internal fun spoofVideoStreamsPatch(
             it.method.addInstructions(
                 createRequest.index,
                 """
-                    invoke-static/range { v$urlRegister .. v$urlRegister }, $EXTENSION_CLASS->limitPlainStreamRange(Ljava/lang/String;)Ljava/lang/String;
+                    invoke-static { v$urlRegister }, $EXTENSION_CLASS->limitPlainStreamRange(Ljava/lang/String;)Ljava/lang/String;
                     move-result-object v$urlRegister
                 """
             )
@@ -415,17 +413,8 @@ internal fun spoofVideoStreamsPatch(
         // data source, which continues from the last byte it got after the transfer is paused. Playback
         // takes the pause as an error of the stream.
         PriorityDataSourceOpenFingerprint.let {
-            val openIndex = it.instructionMatches.last().index
-            it.method.findInstructionIndicesReversedOrThrow(Opcode.RETURN_WIDE)
-                .filter { returnIndex -> returnIndex > openIndex }
-                .forEach { returnIndex ->
-                    it.method.addInstruction(
-                        returnIndex,
-                        "invoke-static { }, $EXTENSION_CLASS->onPriorityDataSourceOpenExit()V"
-                    )
-                }
             it.method.addInstruction(
-                openIndex,
+                it.instructionMatches.last().index,
                 "invoke-static { }, $EXTENSION_CLASS->onPriorityDataSourceOpen()V"
             )
         }
@@ -446,8 +435,8 @@ internal fun spoofVideoStreamsPatch(
             val dataSpecType = it.instructionMatches[1].methodReference.parameterTypes[1]
             val dataSpecField = it.classDef.fields.first { field -> field.type == dataSpecType }
 
-            fun addStreamCheckHelper(methodName: String, pauseHookMethod: String) = it.classDef.addMethod(
-                name = methodName,
+            val helperMethod = it.classDef.addMethod(
+                name = "patch_checkStreamResponse",
                 accessFlags = listOf(AccessFlags.PRIVATE, AccessFlags.STATIC),
                 parameters = listOf(it.classDef.type),
                 smali = """
@@ -464,8 +453,7 @@ internal fun spoofVideoStreamsPatch(
                     throw v0
                     :check_range
                     iget-wide v0, p0, $remainingBytesField
-                    move-object/from16 v2, p0
-                    invoke-static { v2, v0, v1 }, $EXTENSION_CLASS->$pauseHookMethod(Ljava/lang/Object;J)Z
+                    invoke-static { v0, v1 }, $EXTENSION_CLASS->isLimitedStreamRangeFinished(J)Z
                     move-result v0
                     if-eqz v0, :keep_reading
                     new-instance v0, $pauseExceptionType
@@ -477,15 +465,6 @@ internal fun spoofVideoStreamsPatch(
                 """
             )
 
-            val startHelperMethod = addStreamCheckHelper(
-                methodName = "patch_checkStreamResponseStart",
-                pauseHookMethod = "shouldPauseStreamBeforeRead"
-            )
-            val endHelperMethod = addStreamCheckHelper(
-                methodName = "patch_checkStreamResponseEnd",
-                pauseHookMethod = "shouldPauseStreamAfterRemainingCleared"
-            )
-
             // The response is read into a byte array or a buffer, with the index of the match that reads
             // the next part of the response. The buffer read is found with the byte array read, so it is
             // matched first, before the byte array read is changed.
@@ -494,25 +473,25 @@ internal fun spoofVideoStreamsPatch(
                 // and the hook at the start of the method.
                 read.method.addInstruction(
                     read.instructionMatches.last().index + 1,
-                    "invoke-static/range { p0 .. p0 }, $endHelperMethod"
+                    "invoke-static { p0 }, $helperMethod"
                 )
 
                 val readMatch = read.instructionMatches[readMatchIndex]
                 val bufferRegister = readMatch.instruction.registersUsed[1]
                 read.method.addInstructions(
                     readMatch.index + 1,
-                    "invoke-static/range { v$bufferRegister .. v$bufferRegister }, " +
+                    "invoke-static { v$bufferRegister }, " +
                             "$EXTENSION_CLASS->onStreamResponseRead(Ljava/nio/ByteBuffer;)V"
                 )
                 read.method.addInstructions(
                     readMatch.index,
-                    "invoke-static/range { v$bufferRegister .. v$bufferRegister }, " +
+                    "invoke-static { v$bufferRegister }, " +
                             "$EXTENSION_CLASS->onStreamResponseReadStart(Ljava/nio/ByteBuffer;)V"
                 )
 
                 read.method.addInstruction(
                     0,
-                    "invoke-static/range { p0 .. p0 }, $startHelperMethod"
+                    "invoke-static { p0 }, $helperMethod"
                 )
             }
         }
