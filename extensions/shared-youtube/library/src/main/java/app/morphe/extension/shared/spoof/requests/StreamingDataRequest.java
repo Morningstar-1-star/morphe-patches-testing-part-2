@@ -136,19 +136,12 @@ public class StreamingDataRequest {
      */
     public static void prepareClients() {
         ClientType[] clientOrder = clientOrderToUse;
-        ClientType primary = null;
+        // The engine starts on its own thread, and the requests below do not delay it.
         for (ClientType client : clientOrder) {
-            if (!skipClient(client)) {
-                primary = client;
+            if (client.requireJS && !skipClient(client)) {
+                JavaScriptManager.warmUpInBackground();
                 break;
             }
-        }
-        if (primary == null) {
-            return;
-        }
-        // Only warm JS at cold startup if the primary client needs JS; fallbacks warm on demand in fetch().
-        if (primary.requireJS) {
-            JavaScriptManager.warmUpInBackground();
         }
 
         // Without a network, the fetch of a video gets the token and the visitor ids.
@@ -156,20 +149,16 @@ public class StreamingDataRequest {
             return;
         }
 
-        if (primary.isWebClient()) {
+        if (clientOrder.length > 0 && clientOrder[0].isWebClient()) {
             // The website takes several seconds to make the PoToken of its first video.
-            WebsiteSession.warmUp(primary);
+            WebsiteSession.warmUp(clientOrder[0]);
         }
 
         String appAuthorization = lastAppHeaders.get(AUTHORIZATION_HEADER);
-        String authorization = null;
-        if (primary.canLogin) {
-            if (Utils.isNotEmpty(appAuthorization)) {
-                authorization = appAuthorization;
-            } else if (primary.requireLogin) {
-                return;
+        for (ClientType client : clientOrder) {
+            if (skipClient(client)) {
+                continue;
             }
-<<<<<<< HEAD
             // The visitor id is fetched with the Authorization header that the player request is sent with.
             String authorization = null;
             if (client.canLogin) {
@@ -188,42 +177,9 @@ public class StreamingDataRequest {
                 if (!Utils.isNotEmpty(authorization)) {
                     continue;
                 }
-=======
-        } else if (primary.supportsOAuth2 && primary.requireLogin) {
-            authorization = OAuth2Requester.getAndUpdateAccessTokenIfNeeded(false);
-            if (!Utils.isNotEmpty(authorization)) {
-                return;
->>>>>>> ci-dev
             }
+            VisitorIdRequester.getVisitorId(client, authorization);
         }
-        // Warm the primary client immediately, then warm fallback clients asynchronously so
-        // videos that fall back from TV_SABR to TV_SABR_WII_U / TV_DASH / ANDROID_CREATOR never stall.
-        VisitorIdRequester.getVisitorId(primary, authorization);
-        final ClientType primaryClient = primary;
-        Utils.runOnBackgroundThread(() -> {
-            for (ClientType fallback : clientOrder) {
-                if (fallback == primaryClient || skipClient(fallback)) {
-                    continue;
-                }
-                if (fallback.requireJS) {
-                    JavaScriptManager.warmUpInBackground();
-                }
-                String fallbackAuth = null;
-                if (fallback.canLogin) {
-                    if (Utils.isNotEmpty(appAuthorization)) {
-                        fallbackAuth = appAuthorization;
-                    } else if (fallback.requireLogin) {
-                        continue;
-                    }
-                } else if (fallback.supportsOAuth2 && fallback.requireLogin) {
-                    fallbackAuth = OAuth2Requester.getAndUpdateAccessTokenIfNeeded(false);
-                    if (!Utils.isNotEmpty(fallbackAuth)) {
-                        continue;
-                    }
-                }
-                VisitorIdRequester.getVisitorId(fallback, fallbackAuth);
-            }
-        });
     }
 
     private static final String AUTHORIZATION_HEADER = "Authorization"; // Available only to logged-in users.
@@ -403,18 +359,6 @@ public class StreamingDataRequest {
     public static boolean playerClientUsesSABR(@Nullable String videoId) {
         StreamData stream = videoId == null ? null : playerStreams.get(videoId);
         return stream != null && stream.client.requireSABR;
-    }
-
-    /**
-     * @return The active spoofed client for the video, falling back to the last player stream client.
-     */
-    @Nullable
-    public static ClientType getPlayerClientType(@Nullable String videoId) {
-        StreamData stream = videoId == null ? null : playerStreams.get(videoId);
-        if (stream == null) {
-            stream = lastPlayerStream;
-        }
-        return stream == null ? null : stream.client;
     }
 
     /**
