@@ -29,8 +29,6 @@ import app.morphe.extension.youtube.whitelist.WhitelistType;
 @SuppressWarnings("unused")
 public final class RememberPlaybackSpeedPatch {
 
-    private static final boolean DISABLE_PLAYBACK_SPEED_MUSIC = Settings.DISABLE_PLAYBACK_SPEED_MUSIC.get();
-
     private static final long TOAST_DELAY_MILLISECONDS = 750;
 
     private static volatile String lastFetchedVideoId = "";
@@ -369,7 +367,7 @@ public final class RememberPlaybackSpeedPatch {
                 if (ChannelWhitelist.isCurrentChannelWhitelisted(WhitelistType.PLAYBACK_SPEED)) {
                     Logger.printDebug(() -> "Overriding whitelisted channel video speed to 1.0x");
                     defaultSpeed = 1.0f;
-                } else if (DISABLE_PLAYBACK_SPEED_MUSIC) {
+                } else if (Settings.DISABLE_PLAYBACK_SPEED_MUSIC.get()) {
                     String videoId = VideoInformation.getVideoId();
                     GetMixPlaylistRequest request = GetMixPlaylistRequest.getRequestForVideoId(videoId);
                     if (request == null && !VideoInformation.lastPlayerResponseIsShort()) {
@@ -427,7 +425,7 @@ public final class RememberPlaybackSpeedPatch {
                     Logger.printDebug(() -> "Overriding whitelisted channel audio pitch to 1.0x");
                     return 1.0f;
                 }
-                if (DISABLE_PLAYBACK_SPEED_MUSIC) {
+                if (Settings.DISABLE_PLAYBACK_SPEED_MUSIC.get()) {
                     String videoId = VideoInformation.getVideoId();
 
                     // duplicate request, needs refactor along with getPlaybackSpeedOverride
@@ -449,7 +447,7 @@ public final class RememberPlaybackSpeedPatch {
     }
 
     public static void preloadMusicVideoFetch(String videoId, boolean isShortAndOpeningOrPlaying) {
-        if (DISABLE_PLAYBACK_SPEED_MUSIC && !VideoInformation.lastPlayerResponseIsShort() &&
+        if (Settings.DISABLE_PLAYBACK_SPEED_MUSIC.get() && !VideoInformation.lastPlayerResponseIsShort() &&
                 !lastFetchedVideoId.equals(videoId) && Settings.PLAYBACK_SPEED_DEFAULT.get() != 1.0f) {
             Logger.printDebug(() -> "Prefetching music video status: " + videoId);
             lastFetchedVideoId = videoId;

@@ -3128,18 +3128,6 @@ Tap here to open OpenRouter.ai"</string>
     <string name="morphe_reaction_videos_pill">Reactions ▸</string>
     <string name="morphe_reaction_videos_empty">No related reaction videos found</string>
     <string name="morphe_voice_control_title">Hands-free voice control</string>
-    <string name="morphe_voice_control_enabled_title">Floating voice mic button</string>
-    <string name="morphe_voice_control_enabled_summary">Show a draggable mic button to speak playback, queue, scroll, and search commands hands-free.</string>
-    <string name="morphe_voice_control_mode_title">Voice listening mode</string>
-    <string name="morphe_voice_control_mode_wake_word">Wake-word continuous (speaker safe)</string>
-    <string name="morphe_voice_control_mode_direct">Direct continuous (earphones / quiet room)</string>
-    <string name="morphe_voice_control_mode_single">Single command per tap</string>
-    <string name="morphe_voice_control_wake_word_title">Voice wake word</string>
-    <string name="morphe_voice_control_wake_word_summary">Prefix required in wake-word mode (default: tube, e.g. \"tube next\", \"tube skip\").</string>
-    <string name="morphe_voice_control_permission_prompt">Allow Microphone permission, then tap the mic button again.</string>
-    <string name="morphe_voice_control_unavailable">Speech recognition is not available on this device.</string>
-    <string name="morphe_voice_control_listening_wake">Listening (say \"%1$s next\", \"%1$s skip\"...)</string>
-    <string name="morphe_voice_control_listening_direct">Listening (say next, skip, back, pause...)</string>
-    <string name="morphe_voice_control_stopped">Voice control stopped</string>
-    <string name="morphe_voice_control_no_match">No matching item on screen</string>
+    <string name="morphe_ignore_audio_focus_title">Ignore audio focus (keep playing)</string>
+    <string name="morphe_ignore_audio_focus_summary">Keep YouTube playing when another app (browser, video player, etc.) plays audio or video.</string>
 </resources>
