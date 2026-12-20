@@ -20,10 +20,20 @@ import android.view.ViewGroup;
 
 import androidx.annotation.Nullable;
 
+import java.io.BufferedReader;
+import java.io.BufferedWriter;
+import java.io.File;
+import java.io.FileReader;
+import java.io.FileWriter;
 import java.lang.ref.WeakReference;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
+import java.util.Set;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
 
@@ -71,8 +81,16 @@ public final class NiconicoCommentsController {
     }
 
     private static final long SEEK_THRESHOLD_MS = 12_000;
+    private static final int MAX_CACHED_COMMENTS_PER_VIDEO = 5000;
     private static final Object SOURCE_LOCK = new Object();
     private static final Object VIDEO_CLOCK_LOCK = new Object();
+    private static final Object CACHE_LOCK = new Object();
+    private static final ExecutorService CACHE_EXECUTOR = Executors.newSingleThreadExecutor(r -> {
+        Thread t = new Thread(r, "NiconicoOfflineCache");
+        t.setDaemon(true);
+        return t;
+    });
+    private static volatile String cacheLoadedVideoId = "";
     /**
      * Layout that YouTube keeps above the player overlays. Unlike the controls overlay,
      * it stays in the player while in picture-in-picture.
@@ -138,6 +156,10 @@ public final class NiconicoCommentsController {
                 NiconicoCommentTranslator.translateBatchAsync(shownComments, addComments);
             } else {
                 addComments.accept(shownComments);
+            }
+
+            if (liveSpreadWindowMs <= 0 && !comments.isEmpty()) {
+                cacheReplayCommentsAsync(videoId, comments);
             }
         }
 
@@ -543,6 +565,11 @@ public final class NiconicoCommentsController {
                 return;
             }
 
+            if (!videoId.equals(cacheLoadedVideoId)) {
+                cacheLoadedVideoId = videoId;
+                loadCachedCommentsAsync(videoId);
+            }
+
             YouTubeChatSource source = new YouTubeChatSource(videoId, CHAT_LISTENER);
             Thread thread = new Thread(() -> {
                 try {
@@ -573,5 +600,111 @@ public final class NiconicoCommentsController {
             activeSourceThread.interrupt();
             activeSourceThread = null;
         }
+    }
+
+    @Nullable
+    private static File getCacheFile(String videoId) {
+        if (videoId == null || videoId.isEmpty()) {
+            return null;
+        }
+        var context = Utils.getContext();
+        if (context == null) {
+            return null;
+        }
+        String safeId = videoId.replaceAll("[^a-zA-Z0-9_-]", "_");
+        File dir = new File(context.getFilesDir(), "niconico_cache");
+        return new File(dir, safeId + ".tsv");
+    }
+
+    private static void loadCachedCommentsAsync(String videoId) {
+        CACHE_EXECUTOR.execute(() -> {
+            File file = getCacheFile(videoId);
+            if (file == null || !file.isFile() || !videoId.equals(currentVideoId)) {
+                return;
+            }
+            List<NiconicoComment> cached = new ArrayList<>();
+            synchronized (CACHE_LOCK) {
+                try (BufferedReader reader = new BufferedReader(new FileReader(file, StandardCharsets.UTF_8))) {
+                    String line;
+                    while ((line = reader.readLine()) != null) {
+                        String[] parts = line.split("\t", 5);
+                        if (parts.length < 5) continue;
+                        long offsetMs = Long.parseLong(parts[0]);
+                        boolean membership = "1".equals(parts[1]);
+                        int bgColor = Integer.parseInt(parts[2]);
+                        String id = parts[3];
+                        String text = parts[4];
+                        if (!text.isEmpty()) {
+                            cached.add(new NiconicoComment(id, text, membership, bgColor, offsetMs));
+                        }
+                    }
+                } catch (Exception ex) {
+                    Logger.printDebug(() -> "Failed to read Niconico cache for " + videoId + ": " + ex.getMessage());
+                }
+            }
+            if (!cached.isEmpty() && videoId.equals(currentVideoId)) {
+                CHAT_LISTENER.onComments(videoId, cached, 0);
+            }
+        });
+    }
+
+    private static void cacheReplayCommentsAsync(String videoId, List<NiconicoComment> comments) {
+        final List<NiconicoComment> snapshot = new ArrayList<>(comments);
+        CACHE_EXECUTOR.execute(() -> {
+            File file = getCacheFile(videoId);
+            if (file == null) return;
+            File parent = file.getParentFile();
+            if (parent != null && !parent.exists() && !parent.mkdirs()) {
+                return;
+            }
+            synchronized (CACHE_LOCK) {
+                try {
+                    Set<String> existingIds = new HashSet<>();
+                    int existingLines = 0;
+                    if (file.isFile()) {
+                        try (BufferedReader reader = new BufferedReader(new FileReader(file, StandardCharsets.UTF_8))) {
+                            String line;
+                            while ((line = reader.readLine()) != null) {
+                                existingLines++;
+                                String[] parts = line.split("\t", 5);
+                                if (parts.length >= 4 && !parts[3].isEmpty()) {
+                                    existingIds.add(parts[3]);
+                                }
+                            }
+                        }
+                    }
+                    if (existingLines >= MAX_CACHED_COMMENTS_PER_VIDEO) {
+                        return;
+                    }
+                    try (BufferedWriter writer = new BufferedWriter(new FileWriter(file, StandardCharsets.UTF_8, true))) {
+                        for (NiconicoComment comment : snapshot) {
+                            if (existingLines >= MAX_CACHED_COMMENTS_PER_VIDEO) break;
+                            String id = sanitizeField(comment.id());
+                            String text = sanitizeField(comment.text());
+                            if (text.isEmpty()) continue;
+                            if (!id.isEmpty() && !existingIds.add(id)) continue;
+                            writer.write(Long.toString(comment.videoOffsetMs()));
+                            writer.write('\t');
+                            writer.write(comment.membership() ? '1' : '0');
+                            writer.write('\t');
+                            writer.write(Integer.toString(comment.backgroundColor()));
+                            writer.write('\t');
+                            writer.write(id);
+                            writer.write('\t');
+                            writer.write(text);
+                            writer.newLine();
+                            existingLines++;
+                        }
+                    }
+                } catch (Exception ex) {
+                    Logger.printDebug(() -> "Failed to write Niconico cache for " + videoId + ": " + ex.getMessage());
+                }
+            }
+        });
+    }
+
+    private static String sanitizeField(String value) {
+        if (value == null || value.isEmpty()) return "";
+        return value.replace('\t', ' ').replace('\n', ' ').replace('\r', ' ').trim();
     }
 }

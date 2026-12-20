@@ -328,7 +328,8 @@ public class AutoCaptionsPatch {
      */
     public static boolean showForcedCaptions(boolean hasForcedTrack) {
         AutoCaptionsStyle style = Settings.AUTO_CAPTIONS_STYLE.get();
-        boolean shown = hasForcedTrack && style.allowsForcedCaptions();
+        boolean shown = hasForcedTrack && style.allowsForcedCaptions()
+                && rememberedVisibility() != ManualVisibility.OFF;
         if (CaptionPlaybackTrace.enabled()) {
             CaptionPlaybackTrace.ccDecision("cc-forced", style.name(), hasForcedTrack, shown);
         }

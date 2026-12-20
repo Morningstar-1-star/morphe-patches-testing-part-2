@@ -268,7 +268,6 @@ message LockupViewModelHolder {
     VideoActionBarViewModel videoActionBarViewModel = 2185;
     // Model of reel_player_overlay.e, the buttons and texts over a Short of the Shorts player.
     ReelPlayerOverlayViewModel reelPlayerOverlayViewModel = 2041;
-<<<<<<< HEAD
     // Standalone Shorts models used on older YouTube versions instead of reel_player_overlay.e.
     ReelActionBarViewModel reelActionBarViewModel = 1092;
     ReelMetapanelViewModel reelMetapanelViewModel = 1198;
@@ -276,17 +275,11 @@ message LockupViewModelHolder {
 
 message ReelPlayerOverlayViewModel {
     ReelMetapanel metapanel = 1;
-=======
-}
-
-message ReelPlayerOverlayViewModel {
->>>>>>> ci-dev
     ReelActionBar actionBar = 3;
     // Key of the visibility of the overlay, such as reel_content_visibility_trigger_condition:<video ID of the Short>.
     string contentVisibilityTriggerConditionIdentifier = 5;
 }
 
-<<<<<<< HEAD
 message ReelMetapanel {
     ReelMetapanelViewModel reelMetapanelViewModel = 1198;
 }
@@ -311,8 +304,6 @@ message QuickActionButton {
     VideoActionBarItemContent button = 15;
 }
 
-=======
->>>>>>> ci-dev
 message ReelActionBar {
     ReelActionBarViewModel reelActionBarViewModel = 1092;
 }
