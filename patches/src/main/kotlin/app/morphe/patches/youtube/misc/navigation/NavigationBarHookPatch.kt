@@ -518,22 +518,26 @@ val navigationBarHookPatch = patch(description = "Hooks the active navigation or
         }
 
         // Fix YT bug of notification tab missing the filled icon.
-        val cairoNotificationEnumReference = ImageEnumConstructorFingerprint
-            .instructionMatches.last().getInstruction<ReferenceInstruction>().reference
+        // Guarded so APKs lacking yt_fill_bell_black_24 (e.g. some 21.35.448 builds) don't fail
+        // navigationBarHookPatch and every patch depending on it.
+        runCatching {
+            val cairoNotificationEnumReference = ImageEnumConstructorFingerprint
+                .instructionMatches.last().getInstruction<ReferenceInstruction>().reference
 
-        SetEnumMapFingerprint.let {
-            it.method.apply {
-                val setEnumIntegerIndex = it.instructionMatches.last().index
-                val enumMapRegister = getInstruction<FiveRegisterInstruction>(setEnumIntegerIndex).registerC
-                val insertIndex = setEnumIntegerIndex + 1
+            SetEnumMapFingerprint.let {
+                it.method.apply {
+                    val setEnumIntegerIndex = it.instructionMatches.last().index
+                    val enumMapRegister = getInstruction<FiveRegisterInstruction>(setEnumIntegerIndex).registerC
+                    val insertIndex = setEnumIntegerIndex + 1
 
-                addInstructions(
-                    insertIndex,
-                    """
-                        sget-object t0, $cairoNotificationEnumReference
-                        invoke-static { v$enumMapRegister, t0 }, $EXTENSION_CLASS->setCairoNotificationFilledIcon(Ljava/util/EnumMap;Ljava/lang/Enum;)V
-                    """
-                )
+                    addInstructions(
+                        insertIndex,
+                        """
+                            sget-object t0, $cairoNotificationEnumReference
+                            invoke-static { v$enumMapRegister, t0 }, $EXTENSION_CLASS->setCairoNotificationFilledIcon(Ljava/util/EnumMap;Ljava/lang/Enum;)V
+                        """
+                    )
+                }
             }
         }
     }
