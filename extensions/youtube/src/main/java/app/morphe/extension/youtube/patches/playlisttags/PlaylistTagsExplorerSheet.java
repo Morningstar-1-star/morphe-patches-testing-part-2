@@ -177,7 +177,7 @@ public final class PlaylistTagsExplorerSheet {
         this.playlistId = playlistId;
         this.db = PlaylistTagsDatabase.getInstance(activity);
 
-        SheetBottomDialog.DraggableLinearLayout mainLayout = SheetBottomDialog.createMainLayout(activity, null);
+        LinearLayout mainLayout = SheetBottomDialog.createMainLayout(activity);
         mainLayout.setPadding(Dim.dp12, Dim.dp8, Dim.dp12, Dim.dp12);
 
         // Top drag handle pill
@@ -432,7 +432,7 @@ public final class PlaylistTagsExplorerSheet {
         mainLayout.addView(multiSelectScroll, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        dialog = SheetBottomDialog.createSlideDialog(activity, mainLayout, DIALOG_ANIM_MS);
+        dialog = SheetBottomDialog.createSlideDialog(activity, mainLayout);
         dialog.setOwnerActivity(activity);
         Application.ActivityLifecycleCallbacks lifecycle = new Application.ActivityLifecycleCallbacks() {
             @Override public void onActivityDestroyed(@NonNull Activity a) {

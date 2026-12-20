@@ -78,7 +78,7 @@ public final class DownloadPickerSheet {
             if (t.status.isActive()) activeCount++;
         }
 
-        SheetBottomDialog.DraggableLinearLayout mainLayout = SheetBottomDialog.createMainLayout(activity, null);
+        LinearLayout mainLayout = SheetBottomDialog.createMainLayout(activity);
         mainLayout.setPadding(Dim.dp12, Dim.dp8, Dim.dp12, Dim.dp12);
 
         View handle = new View(activity);
@@ -137,7 +137,7 @@ public final class DownloadPickerSheet {
         mainLayout.addView(scroll, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, Dim.pctHeight(45)));
 
-        SheetBottomDialog.SlideDialog dialog = SheetBottomDialog.createSlideDialog(activity, mainLayout, DIALOG_ANIM_MS);
+        SheetBottomDialog.SlideDialog dialog = SheetBottomDialog.createSlideDialog(activity, mainLayout);
         dialog.setOwnerActivity(activity);
         closeBtn.setOnClickListener(v -> dialog.dismiss());
         queueBtn.setOnClickListener(v -> {
@@ -188,8 +188,19 @@ public final class DownloadPickerSheet {
                     return;
                 }
 
-                String channelSuffix = resolved.channel.isEmpty() ? "" : "\n" + resolved.channel;
-                videoTitleView.setText(resolved.title + channelSuffix);
+                String effectiveTitle = (resolved.title == null || resolved.title.isEmpty() || resolved.title.equals(resolved.videoId))
+                        && resolved.videoId.equals(VideoInformation.getVideoId())
+                        && VideoInformation.getVideoTitle() != null
+                        && !VideoInformation.getVideoTitle().isEmpty()
+                        ? VideoInformation.getVideoTitle()
+                        : resolved.title;
+                String effectiveChannel = (resolved.channel == null || resolved.channel.isEmpty())
+                        && resolved.videoId.equals(VideoInformation.getVideoId())
+                        && VideoInformation.getChannelName() != null
+                        ? VideoInformation.getChannelName()
+                        : resolved.channel;
+                String channelSuffix = effectiveChannel.isEmpty() ? "" : "\n" + effectiveChannel;
+                videoTitleView.setText(effectiveTitle + channelSuffix);
 
                 final boolean[] clipMode = {false};
                 final long durationMs = resolved.durationMs > 0L
@@ -379,8 +390,8 @@ public final class DownloadPickerSheet {
                         DownloadManagerSheet.ensureNotificationPermission(activity);
                         DownloadTask task = repo.enqueueClip(
                                 resolved.videoId,
-                                resolved.title,
-                                resolved.channel,
+                                effectiveTitle,
+                                effectiveChannel,
                                 resolved.thumbnailUrl,
                                 option,
                                 clipStartMs,

@@ -72,7 +72,7 @@ public final class ReactionVideosSheet {
             return;
         }
 
-        SheetBottomDialog.DraggableLinearLayout root = SheetBottomDialog.createMainLayout(activity, null);
+        LinearLayout root = SheetBottomDialog.createMainLayout(activity);
         root.setPadding(Dim.dp12, Dim.dp10, Dim.dp12, Dim.dp12);
 
         View pill = new View(activity);
@@ -142,7 +142,7 @@ public final class ReactionVideosSheet {
         root.addView(bodyFrame, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, Dim.pctHeight(52)));
 
-        SheetBottomDialog.SlideDialog dialog = SheetBottomDialog.createSlideDialog(activity, root, DIALOG_ANIM_MS);
+        SheetBottomDialog.SlideDialog dialog = SheetBottomDialog.createSlideDialog(activity, root);
         closeBtn.setOnClickListener(v -> dialog.dismiss());
         PipDismissHelper.dismissOnPip(dialog);
 

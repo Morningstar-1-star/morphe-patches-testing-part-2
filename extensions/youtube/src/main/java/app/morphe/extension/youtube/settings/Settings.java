@@ -99,6 +99,7 @@ import app.morphe.extension.youtube.patches.OpenShortsInRegularPlayerPatch.Short
 import app.morphe.extension.youtube.patches.OpenVideosFullscreenHookPatch.OpenFullscreenMode;
 import app.morphe.extension.youtube.patches.PictureinPictureButtonPatch.PipButtonPatchAvailability;
 import app.morphe.extension.youtube.patches.PlaybackBufferPatch.PlaybackBufferSize;
+import app.morphe.extension.youtube.patches.NightModeOverlay.ColorFilterPreset;
 import app.morphe.extension.youtube.patches.voicecontrol.VoiceCommandParser.ListenMode;
 import app.morphe.extension.youtube.patches.PlaybackInFeedsPatch;
 import app.morphe.extension.youtube.patches.RestoreOldVideoActionBarPatch.VideoActionBarLayout;
@@ -430,6 +431,7 @@ public class Settings extends SharedYouTubeSettings {
     public static final BooleanSetting NIGHT_MODE_WARM = new BooleanSetting("morphe_night_mode_warm", FALSE, parent(NIGHT_MODE));
     public static final IntegerSetting NIGHT_MODE_WARMTH = new IntegerSetting("morphe_night_mode_warmth", 45, parent(NIGHT_MODE_WARM));
     public static final BooleanSetting NIGHT_MODE_PLAYER_ONLY = new BooleanSetting("morphe_night_mode_player_only", TRUE, parent(NIGHT_MODE));
+    public static final EnumSetting<ColorFilterPreset> NIGHT_MODE_COLOR_FILTER = new EnumSetting<>("morphe_night_mode_color_filter", ColorFilterPreset.NORMAL, parent(NIGHT_MODE));
     public static final IntegerSetting RIVE_SPLASH_SCREEN_STATE = new IntegerSetting("morphe_rive_splash_screen_state", 0, false, false);
     public static final IntegerSetting RIVE_SPLASH_SCREEN_DURATION = new IntegerSetting("morphe_splash_screen_duration", 1200, true, new RiveSplashScreenDurationAvailability());
     public static final EnumSetting<HeaderLogo> HEADER_LOGO = new EnumSetting<>("morphe_header_logo", HeaderLogo.DEFAULT, true);

@@ -485,7 +485,7 @@ public final class LandscapeRelatedMenuHelper {
             if (context == null) {
                 return;
             }
-            LinearLayout mainLayout = SheetBottomDialog.createMainLayout(context, null);
+            LinearLayout mainLayout = SheetBottomDialog.createMainLayout(context);
             mainLayout.setPadding(Dim.dp16, Dim.dp12, Dim.dp16, Dim.dp16);
 
             // Handle pill
@@ -552,7 +552,7 @@ public final class LandscapeRelatedMenuHelper {
                         shareVideo(context, videoId, title);
                     }));
 
-            Dialog dialog = SheetBottomDialog.createSlideDialog(context, mainLayout, DIALOG_ANIM_MS);
+            Dialog dialog = SheetBottomDialog.createSlideDialog(context, mainLayout);
             dialogHolder[0] = dialog;
             dialog.show();
         } catch (Exception ex) {

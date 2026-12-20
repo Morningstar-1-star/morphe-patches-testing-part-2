@@ -236,7 +236,7 @@ public final class TimedCommentsSheet {
         int listHeight = (int) (context.getResources().getDisplayMetrics().heightPixels * 0.45f);
         root.addView(listView, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, listHeight));
 
-        dialog = SheetBottomDialog.createSlideDialog(context, root, 240);
+        dialog = SheetBottomDialog.createSlideDialog(context, root);
         dialog.setOnDismissListener(d -> {
             dismissed = true;
             handler.removeCallbacks(syncRunnable);

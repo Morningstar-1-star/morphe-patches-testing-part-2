@@ -10,6 +10,9 @@ import android.app.Activity;
 import android.app.Application;
 import android.content.SharedPreferences;
 import android.content.pm.ActivityInfo;
+import android.graphics.ColorMatrix;
+import android.graphics.ColorMatrixColorFilter;
+import android.graphics.Paint;
 import android.os.Build;
 import android.os.Bundle;
 import android.view.View;
@@ -76,10 +79,21 @@ public final class NightModeOverlay {
                         || Settings.NIGHT_MODE_INTENSITY.key.equals(key)
                         || Settings.NIGHT_MODE_WARM.key.equals(key)
                         || Settings.NIGHT_MODE_WARMTH.key.equals(key)
-                        || Settings.NIGHT_MODE_PLAYER_ONLY.key.equals(key)) {
+                        || Settings.NIGHT_MODE_PLAYER_ONLY.key.equals(key)
+                        || Settings.NIGHT_MODE_COLOR_FILTER.key.equals(key)) {
                     refreshAll();
                 }
             };
+
+    public enum ColorFilterPreset {
+        NORMAL,
+        WARM_AMOLED,
+        COOL,
+        CINEMA,
+        VIVID,
+        MONO,
+        SEPIA
+    }
 
     private NightModeOverlay() {
     }
@@ -160,7 +174,9 @@ public final class NightModeOverlay {
     }
 
     /**
-     * Computes the ARGB scrim overlay color for a given dimming intensity and warm temperature.
+     * Computes the ARGB scrim overlay color.
+     * Always uses pure black (#000000) RGB so AMOLED black pixels remain 100% turned off;
+     * warm colour temperature and colour filters are applied multiplicatively to the player layer.
      */
     public static int computeScrimColor(int intensityPercent, boolean warm, int warmthPercent, boolean hdrActive) {
         int clampedIntensity = Math.max(5, Math.min(85, intensityPercent));
@@ -168,14 +184,62 @@ public final class NightModeOverlay {
             clampedIntensity = MAX_HDR_INTENSITY_PERCENT;
         }
         final int alpha = Math.round(clampedIntensity * 255f / 100f);
-        if (!warm) {
-            return alpha << 24;
+        return alpha << 24;
+    }
+
+    private static void updatePlayerColorFilter(boolean show, boolean warm, int warmthPercent) {
+        View playerView = watchPlayerRef.get();
+        if (playerView == null) {
+            return;
         }
-        final int clampedWarmth = Math.max(10, Math.min(100, warmthPercent));
-        final float t = clampedWarmth / 100f;
-        final int r = Math.round(28 + 46 * t);
-        final int g = Math.round(10 + 18 * t);
-        return (alpha << 24) | (r << 16) | (g << 8);
+        ColorFilterPreset preset = getColorFilterPreset();
+        if (!show || (!warm && preset == ColorFilterPreset.NORMAL)) {
+            if (playerView.getLayerType() != View.LAYER_TYPE_NONE) {
+                playerView.setLayerType(View.LAYER_TYPE_NONE, null);
+            }
+            return;
+        }
+
+        ColorMatrix matrix = new ColorMatrix();
+        switch (preset) {
+            case COOL -> matrix.setScale(0.86f, 0.96f, 1.08f, 1f);
+            case CINEMA -> {
+                matrix.setSaturation(1.12f);
+                ColorMatrix warmTint = new ColorMatrix();
+                warmTint.setScale(1.04f, 0.98f, 0.88f, 1f);
+                matrix.postConcat(warmTint);
+            }
+            case VIVID -> matrix.setSaturation(1.35f);
+            case MONO -> matrix.setSaturation(0f);
+            case SEPIA -> {
+                matrix.setSaturation(0f);
+                ColorMatrix sepia = new ColorMatrix();
+                sepia.setScale(1.0f, 0.92f, 0.76f, 1f);
+                matrix.postConcat(sepia);
+            }
+            case WARM_AMOLED, NORMAL -> {
+            }
+        }
+        if (warm || preset == ColorFilterPreset.WARM_AMOLED) {
+            final int clampedWarmth = Math.max(10, Math.min(100, warmthPercent));
+            final float t = clampedWarmth / 100f;
+            ColorMatrix warmMatrix = new ColorMatrix();
+            // Pure multiplicative RGB scaling keeps #000000 AMOLED pixels strictly #000000.
+            warmMatrix.setScale(1.0f, 1.0f - (0.20f * t), 1.0f - (0.48f * t), 1f);
+            matrix.postConcat(warmMatrix);
+        }
+
+        Paint paint = new Paint();
+        paint.setColorFilter(new ColorMatrixColorFilter(matrix));
+        playerView.setLayerType(View.LAYER_TYPE_HARDWARE, paint);
+    }
+
+    private static ColorFilterPreset getColorFilterPreset() {
+        try {
+            return Settings.NIGHT_MODE_COLOR_FILTER.get();
+        } catch (Exception ignored) {
+            return ColorFilterPreset.NORMAL;
+        }
     }
 
     /**
@@ -316,6 +380,9 @@ public final class NightModeOverlay {
         final boolean show = !inPip && shouldShowForState(enabled, playerOnly, activePlayer);
 
         View scrim = decor.findViewWithTag(SCRIM_TAG);
+        final boolean warm = Settings.NIGHT_MODE_WARM.get();
+        final int warmth = SeekBarPreference.clampToRange(Settings.NIGHT_MODE_WARMTH);
+        updatePlayerColorFilter(show, warm, warmth);
         if (!show) {
             if (scrim != null) {
                 scrim.setVisibility(View.GONE);
@@ -352,8 +419,6 @@ public final class NightModeOverlay {
                 && window.getColorMode() == ActivityInfo.COLOR_MODE_HDR;
 
         final int percent = SeekBarPreference.clampToRange(Settings.NIGHT_MODE_INTENSITY);
-        final boolean warm = Settings.NIGHT_MODE_WARM.get();
-        final int warmth = SeekBarPreference.clampToRange(Settings.NIGHT_MODE_WARMTH);
         final int scrimColor = computeScrimColor(percent, warm, warmth, hdrWindow);
 
         scrim.setBackgroundColor(scrimColor);

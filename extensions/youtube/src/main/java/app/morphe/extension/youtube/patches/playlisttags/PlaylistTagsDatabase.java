@@ -712,23 +712,57 @@ public final class PlaylistTagsDatabase extends SQLiteOpenHelper {
             ContentValues cv = new ContentValues();
             for (int i = 0, len = items.size(); i < len; i++) {
                 CatalogItem item = items.get(i);
-                String channelKey = PlaylistCategorizer.normalizeChannelKey(item.channelId, item.channelName);
+                String title = item.title;
+                String channelId = item.channelId;
+                String channelName = item.channelName;
+                String channelKey = PlaylistCategorizer.normalizeChannelKey(channelId, channelName);
+                String thumbnailUrl = item.thumbnailUrl;
+                String lengthText = item.lengthText;
+                long lengthSeconds = item.lengthSeconds;
+                String videoInfo = item.videoInfo;
                 String autoCategory = item.isUnavailable
                         ? PlaylistCategorizer.CAT_UNAVAILABLE
-                        : PlaylistCategorizer.categorizeVideo(item.title, item.channelName, item.lengthSeconds, item.videoInfo);
+                        : PlaylistCategorizer.categorizeVideo(title, channelName, lengthSeconds, videoInfo);
+
+                // Preserve previously cached real metadata if YouTube later marks the video Deleted/Private/Unavailable.
+                if (item.isUnavailable) {
+                    try (Cursor prev = db.rawQuery(
+                            "SELECT title, channel_id, channel_name, channel_key, thumbnail_url, length_text, length_seconds, video_info, auto_category "
+                                    + "FROM playlist_videos WHERE playlist_id=? AND video_id=? LIMIT 1",
+                            new String[]{scoped, item.videoId})) {
+                        if (prev.moveToFirst()) {
+                            String prevTitle = prev.getString(0);
+                            if (prevTitle != null && !prevTitle.isEmpty() && !isUnavailablePlaceholder(prevTitle)) {
+                                String statusLabel = (title != null && !title.isEmpty()) ? title : "Unavailable";
+                                title = prevTitle.contains("[") ? prevTitle : (prevTitle + " [" + statusLabel + "]");
+                                channelId = nonEmptyOr(prev.getString(1), channelId);
+                                channelName = nonEmptyOr(prev.getString(2), channelName);
+                                channelKey = nonEmptyOr(prev.getString(3), channelKey);
+                                thumbnailUrl = nonEmptyOr(prev.getString(4), thumbnailUrl);
+                                lengthText = nonEmptyOr(prev.getString(5), lengthText);
+                                if (prev.getLong(6) > 0) lengthSeconds = prev.getLong(6);
+                                videoInfo = nonEmptyOr(prev.getString(7), videoInfo);
+                                String prevCat = prev.getString(8);
+                                if (prevCat != null && !prevCat.isEmpty()) {
+                                    autoCategory = prevCat;
+                                }
+                            }
+                        }
+                    }
+                }
 
                 cv.clear();
                 cv.put("playlist_id", scoped);
                 cv.put("video_id", item.videoId);
                 cv.put("position", item.position);
-                cv.put("title", item.title);
-                cv.put("channel_id", item.channelId);
-                cv.put("channel_name", item.channelName);
+                cv.put("title", title);
+                cv.put("channel_id", channelId);
+                cv.put("channel_name", channelName);
                 cv.put("channel_key", channelKey);
-                cv.put("thumbnail_url", item.thumbnailUrl);
-                cv.put("length_text", item.lengthText);
-                cv.put("length_seconds", item.lengthSeconds);
-                cv.put("video_info", item.videoInfo);
+                cv.put("thumbnail_url", thumbnailUrl);
+                cv.put("length_text", lengthText);
+                cv.put("length_seconds", lengthSeconds);
+                cv.put("video_info", videoInfo);
                 cv.put("auto_category", autoCategory);
                 cv.put("set_video_id", item.setVideoId);
                 cv.put("is_unavailable", item.isUnavailable ? 1 : 0);
@@ -1344,5 +1378,20 @@ public final class PlaylistTagsDatabase extends SQLiteOpenHelper {
             this.channelName = channelName;
             this.manualCategory = manualCategory;
         }
+    }
+
+    private static boolean isUnavailablePlaceholder(@Nullable String title) {
+        if (title == null || title.isEmpty()) return true;
+        String lower = title.trim().toLowerCase(Locale.ROOT);
+        return lower.equals("[deleted video]")
+                || lower.equals("[private video]")
+                || lower.equals("deleted video")
+                || lower.equals("private video")
+                || lower.equals("unavailable video")
+                || lower.equals("[unavailable video]");
+    }
+
+    private static String nonEmptyOr(@Nullable String preferred, String fallback) {
+        return preferred != null && !preferred.isEmpty() ? preferred : fallback;
     }
 }

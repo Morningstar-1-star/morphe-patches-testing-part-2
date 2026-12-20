@@ -180,7 +180,7 @@ public final class DownloadManagerSheet implements DownloadRepository.Listener {
         this.activity = activity;
         this.repository = DownloadRepository.getInstance(activity);
 
-        SheetBottomDialog.DraggableLinearLayout mainLayout = SheetBottomDialog.createMainLayout(activity, null);
+        LinearLayout mainLayout = SheetBottomDialog.createMainLayout(activity);
         mainLayout.setPadding(Dim.dp12, Dim.dp8, Dim.dp12, Dim.dp12);
 
         // Top drag handle pill.
@@ -245,7 +245,7 @@ public final class DownloadManagerSheet implements DownloadRepository.Listener {
         mainLayout.addView(listView, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, Dim.pctHeight(58)));
 
-        dialog = SheetBottomDialog.createSlideDialog(activity, mainLayout, DIALOG_ANIM_MS);
+        dialog = SheetBottomDialog.createSlideDialog(activity, mainLayout);
         dialog.setOwnerActivity(activity);
         closeBtn.setOnClickListener(v -> dismiss());
 

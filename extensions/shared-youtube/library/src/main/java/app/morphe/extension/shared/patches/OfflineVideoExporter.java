@@ -1026,7 +1026,7 @@ public final class OfflineVideoExporter {
             }
             muxer.start();
 
-            ByteBuffer buffer = ByteBuffer.allocate(SAMPLE_BUFFER_SIZE);
+            ByteBuffer buffer = ByteBuffer.allocateDirect(SAMPLE_BUFFER_SIZE);
             MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
             long originUs = -1L;
             int writtenSamples = 0;
@@ -1060,7 +1060,9 @@ public final class OfflineVideoExporter {
                 muxer.writeSampleData(tracks[next], buffer, info);
                 writtenSamples++;
                 extractor.advance();
-                listener.onSample();
+                if ((writtenSamples & 63) == 0) {
+                    listener.onSample();
+                }
             }
 
             if (writtenSamples == 0) {

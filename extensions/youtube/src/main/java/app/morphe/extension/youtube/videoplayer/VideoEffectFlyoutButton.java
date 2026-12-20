@@ -128,6 +128,8 @@ public class VideoEffectFlyoutButton {
         card.addView(createSwitchRow(context, str("morphe_night_mode_player_only_title"), Settings.NIGHT_MODE_PLAYER_ONLY, fg,
                 NightModeOverlay::refreshAll));
 
+        card.addView(createColorFilterRow(context, fg, dark));
+
         root.addView(card);
 
         if (Settings.SHOW_REACTION_VIDEOS.get()) {
@@ -184,5 +186,67 @@ public class VideoEffectFlyoutButton {
 
         row.setOnClickListener(v -> toggle.toggle());
         return row;
+    }
+
+    private static View createColorFilterRow(Context context, int fg, boolean dark) {
+        LinearLayout section = new LinearLayout(context);
+        section.setOrientation(LinearLayout.VERTICAL);
+        section.setPadding(0, Dim.dp(8), 0, Dim.dp(2));
+
+        TextView label = new TextView(context);
+        label.setText("Colour filter");
+        label.setTextColor(fg);
+        label.setTextSize(13);
+        label.setTypeface(Typeface.DEFAULT_BOLD);
+        section.addView(label);
+
+        android.widget.HorizontalScrollView hsv = new android.widget.HorizontalScrollView(context);
+        hsv.setHorizontalScrollBarEnabled(false);
+        LinearLayout row = new LinearLayout(context);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setPadding(0, Dim.dp(6), 0, 0);
+
+        NightModeOverlay.ColorFilterPreset[] presets = NightModeOverlay.ColorFilterPreset.values();
+        String[] labels = {"Normal", "Warm AMOLED", "Cool", "Cinema", "Vivid", "Mono", "Sepia"};
+        TextView[] pills = new TextView[presets.length];
+        for (int i = 0; i < presets.length; i++) {
+            final NightModeOverlay.ColorFilterPreset preset = presets[i];
+            TextView pill = new TextView(context);
+            pill.setText(labels[i]);
+            pill.setTextSize(12);
+            pill.setTypeface(Typeface.DEFAULT_BOLD);
+            pill.setPadding(Dim.dp(10), Dim.dp(5), Dim.dp(10), Dim.dp(5));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            lp.rightMargin = Dim.dp(6);
+            pill.setLayoutParams(lp);
+            pills[i] = pill;
+            pill.setOnClickListener(v -> {
+                Settings.NIGHT_MODE_COLOR_FILTER.save(preset);
+                if (preset != NightModeOverlay.ColorFilterPreset.NORMAL && !Settings.NIGHT_MODE.get()) {
+                    Settings.NIGHT_MODE.save(true);
+                }
+                NightModeOverlay.refreshAll();
+                updateColorFilterPills(pills, presets, dark);
+            });
+            row.addView(pill);
+        }
+        updateColorFilterPills(pills, presets, dark);
+        hsv.addView(row);
+        section.addView(hsv);
+        return section;
+    }
+
+    private static void updateColorFilterPills(
+            TextView[] pills, NightModeOverlay.ColorFilterPreset[] presets, boolean dark) {
+        NightModeOverlay.ColorFilterPreset active = Settings.NIGHT_MODE_COLOR_FILTER.get();
+        for (int i = 0; i < pills.length; i++) {
+            boolean selected = presets[i] == active;
+            GradientDrawable bg = new GradientDrawable();
+            bg.setCornerRadius(Dim.dp(14));
+            bg.setColor(selected ? (dark ? 0xFFFFFFFF : 0xFF111111) : (dark ? 0x24FFFFFF : 0x14000000));
+            pills[i].setBackground(bg);
+            pills[i].setTextColor(selected ? (dark ? 0xFF111111 : 0xFFFFFFFF) : (dark ? 0xFFEAEAEA : 0xFF222222));
+        }
     }
 }

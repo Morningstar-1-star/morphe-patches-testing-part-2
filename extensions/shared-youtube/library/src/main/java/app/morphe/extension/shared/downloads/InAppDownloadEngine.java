@@ -173,6 +173,14 @@ public final class InAppDownloadEngine {
                 }
                 String location = handle.finish();
                 String uriStr = handle.getUriString();
+                if (location != null && !location.isEmpty() && !location.startsWith("content://")) {
+                    android.media.MediaScannerConnection.scanFile(
+                            app.morphe.extension.shared.Utils.getContext(),
+                            new String[]{location},
+                            new String[]{task.mimeType},
+                            null
+                    );
+                }
                 exportedOk = true;
                 cachedOptions.remove(taskId);
                 repo.markCompleted(taskId, uriStr != null ? uriStr : "", location);
