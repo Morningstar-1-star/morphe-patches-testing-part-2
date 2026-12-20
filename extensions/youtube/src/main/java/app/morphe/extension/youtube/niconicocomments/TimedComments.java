@@ -26,7 +26,7 @@ import java.util.regex.Pattern;
 /**
  * Comments of a regular video that contain a time, such as "1:23 nice", shown at that time.
  */
-final class TimedComments {
+public final class TimedComments {
     /**
      * A time such as 1:23 or 1:02:03 that is not part of a longer number, such as 12:345.
      */
@@ -37,10 +37,10 @@ final class TimedComments {
      */
     private static final Pattern WHITESPACE = Pattern.compile("[\\s\\p{Z}]+");
     /**
-     * Separators between a time and its text, such as in "1:23 - chorus".
+     * Separators between a time and its text, such as in "1:23 - chorus" or "1:00 / 2:00 , 3:00 . wow".
      */
     private static final Pattern EDGE_SEPARATORS = Pattern.compile(
-            "^[\\s\\p{Z}\\-–—|/・:：~〜]+|[\\s\\p{Z}\\-–—|/・:：~〜]+$");
+            "^[\\s\\p{Z}\\-–—|/\\\\.,;・:：~〜•·→⇒\\*]+|[\\s\\p{Z}\\-–—|/\\\\,;・:：~〜•·→⇒\\*]+$");
     private static final String COMMENTS_SECTION_ID = "comment-item-section";
 
     @SuppressWarnings("ClassCanBeRecord")
@@ -50,6 +50,35 @@ final class TimedComments {
         final String continuation;
 
         Page(List<NiconicoComment> comments, @Nullable String continuation) {
+            this.comments = comments;
+            this.continuation = continuation;
+        }
+    }
+
+    @SuppressWarnings("ClassCanBeRecord")
+    public static final class RichComment {
+        public final String commentId;
+        public final String author;
+        public final String text;
+        public final long timeMs;
+        public final String likeCount;
+
+        public RichComment(String commentId, String author, String text, long timeMs, String likeCount) {
+            this.commentId = commentId;
+            this.author = author;
+            this.text = text;
+            this.timeMs = timeMs;
+            this.likeCount = likeCount;
+        }
+    }
+
+    @SuppressWarnings("ClassCanBeRecord")
+    public static final class RichPage {
+        public final List<RichComment> comments;
+        @Nullable
+        public final String continuation;
+
+        RichPage(List<RichComment> comments, @Nullable String continuation) {
             this.comments = comments;
             this.continuation = continuation;
         }
@@ -130,6 +159,52 @@ final class TimedComments {
     }
 
     /**
+     * Parses a page of top-level timestamped comments with author and like counts for the Timed Comments sheet.
+     */
+    static RichPage parseRichPage(JSONObject response, long videoLengthMs) {
+        List<RichComment> comments = new ArrayList<>();
+        JSONObject batchUpdate = getObjectPath(response, "frameworkUpdates", "entityBatchUpdate");
+        JSONArray mutations = batchUpdate == null ? null : batchUpdate.optJSONArray("mutations");
+        for (int i = 0; mutations != null && i < mutations.length(); i++) {
+            JSONObject payload = getObjectPath(mutations.optJSONObject(i), "payload", "commentEntityPayload");
+            if (payload == null) continue;
+            JSONObject properties = payload.optJSONObject("properties");
+            if (properties == null || properties.optInt("replyLevel") != 0) {
+                continue;
+            }
+            JSONObject content = properties.optJSONObject("content");
+            String rawText = content == null ? "" : content.optString("content");
+            String commentId = properties.optString("commentId");
+            JSONObject authorObj = payload.optJSONObject("author");
+            String author = authorObj == null ? "" : authorObj.optString("displayName");
+            JSONObject toolbar = payload.optJSONObject("toolbar");
+            String likes = "";
+            if (toolbar != null) {
+                likes = toolbar.optString("likeCountNotliked", "");
+                if (likes.isEmpty()) likes = toolbar.optString("likeCountLiked", "");
+            }
+            for (NiconicoComment nc : parseComment(commentId, rawText, videoLengthMs)) {
+                comments.add(new RichComment(commentId, author, nc.text(), nc.videoOffsetMs(), likes));
+            }
+        }
+
+        String continuation = null;
+        JSONArray endpoints = response.optJSONArray("onResponseReceivedEndpoints");
+        for (int i = 0; endpoints != null && i < endpoints.length(); i++) {
+            JSONObject endpoint = endpoints.optJSONObject(i);
+            JSONObject command = getObjectPath(endpoint, "appendContinuationItemsAction");
+            if (command == null) {
+                command = getObjectPath(endpoint, "reloadContinuationItemsCommand");
+            }
+            String token = getContinuationToken(command == null ? null : command.optJSONArray("continuationItems"));
+            if (token != null) {
+                continuation = token;
+            }
+        }
+        return new RichPage(comments, continuation);
+    }
+
+    /**
      * Makes one comment for each time in the text. The text after a time is shown at that time,
      * so a list of times shows each part at its own time.
      */
@@ -157,7 +232,8 @@ final class TimedComments {
         withoutTimes.append(flat, previousEnd, flat.length());
         String wholeText = clean(WHITESPACE.matcher(withoutTimes).replaceAll(" "));
 
-        List<NiconicoComment> comments = new ArrayList<>(times.size());
+        List<String> rawSegments = new ArrayList<>(times.size());
+        boolean hasWholeOwnedSegment = false;
         for (int i = 0; i < times.size(); i++) {
             TimeMatch time = times.get(i);
             int end = i + 1 < times.size() ? times.get(i + 1).start : flat.length();
@@ -170,14 +246,71 @@ final class TimedComments {
                     segment = segment.isEmpty() ? prefix : clean(flat.substring(0, end));
                 }
             }
-            if (segment.isEmpty()) {
-                segment = wholeText;
+            if (isMeaninglessPunctuationOrNoise(segment)) {
+                segment = "";
             }
-            if (!segment.isEmpty() && segment.length() <= YouTubeChatSource.MAX_COMMENT_LENGTH) {
+            if (!segment.isEmpty() && segment.equalsIgnoreCase(wholeText)) {
+                hasWholeOwnedSegment = true;
+            }
+            rawSegments.add(segment);
+        }
+
+        List<NiconicoComment> comments = new ArrayList<>(times.size());
+        boolean usedEmptyFallback = false;
+        for (int i = 0; i < times.size(); i++) {
+            TimeMatch time = times.get(i);
+            String segment = rawSegments.get(i);
+            if (segment.isEmpty()) {
+                boolean hasLaterOwnSegment = false;
+                for (int j = i + 1; j < rawSegments.size(); j++) {
+                    if (!rawSegments.get(j).isEmpty()) {
+                        hasLaterOwnSegment = true;
+                        break;
+                    }
+                }
+                // Only fall back to the shared comment text once (or on a trailing paired timestamp),
+                // avoiding repeating "wow" across "0:10 . 0:20 , 0:30 / 0:40 wow".
+                boolean allowPairTrailingFallback = (i == 1 && times.size() == 2 && !usedEmptyFallback);
+                boolean allowSingleFallback = (!hasWholeOwnedSegment && !hasLaterOwnSegment && !usedEmptyFallback);
+                if (allowPairTrailingFallback || allowSingleFallback) {
+                    segment = wholeText;
+                    usedEmptyFallback = true;
+                }
+            }
+            if (!segment.isEmpty()
+                    && !isMeaninglessPunctuationOrNoise(segment)
+                    && segment.length() <= YouTubeChatSource.MAX_COMMENT_LENGTH) {
                 comments.add(new NiconicoComment(commentId + "#" + i, segment, false, Color.TRANSPARENT, time.timeMs));
             }
         }
         return comments;
+    }
+
+    /**
+     * Rejects isolated punctuation noise (".", ",", "/", ".,/", "---") while preserving
+     * genuine short reactions such as "?", "!", "w", "草", numbers, and emojis.
+     */
+    static boolean isMeaninglessPunctuationOrNoise(@Nullable String text) {
+        if (text == null) {
+            return true;
+        }
+        String trimmed = text.trim();
+        if (trimmed.isEmpty()) {
+            return true;
+        }
+        for (int i = 0; i < trimmed.length(); ) {
+            int cp = trimmed.codePointAt(i);
+            i += Character.charCount(cp);
+            if (Character.isLetterOrDigit(cp) || cp == '?' || cp == '!' || cp == '？' || cp == '！') {
+                return false;
+            }
+            int type = Character.getType(cp);
+            if (type == Character.OTHER_SYMBOL || type == Character.MODIFIER_SYMBOL
+                    || type == Character.CURRENCY_SYMBOL || cp > 0x2000) {
+                return false;
+            }
+        }
+        return true;
     }
 
     /**
@@ -197,7 +330,11 @@ final class TimedComments {
     }
 
     private static String clean(String text) {
-        return EDGE_SEPARATORS.matcher(text).replaceAll("");
+        String cleaned = EDGE_SEPARATORS.matcher(text).replaceAll("");
+        if (cleaned.endsWith(".") && !cleaned.endsWith("..") && cleaned.length() <= 3 && isMeaninglessPunctuationOrNoise(cleaned)) {
+            return "";
+        }
+        return cleaned;
     }
 
     @Nullable

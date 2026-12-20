@@ -21,11 +21,13 @@ import android.view.SurfaceView;
 import android.view.TextureView;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.ViewParent;
 
 import androidx.annotation.ColorInt;
 import androidx.annotation.Nullable;
 import androidx.annotation.RequiresApi;
 
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 
@@ -47,8 +49,9 @@ public final class GlassBackdrop {
 
     private static ColorMatrix createFrostedGlassColors() {
         ColorMatrix colors = new ColorMatrix();
-        colors.setSaturation(1.5f);
-        final float brightness = 15;
+        // Keep backdrop colors calm and near-monochrome so B&W glass stays crystal clean.
+        colors.setSaturation(0.28f);
+        final float brightness = 6f;
         colors.postConcat(new ColorMatrix(new float[]{
                 1, 0, 0, 0, brightness,
                 0, 1, 0, 0, brightness,
@@ -77,6 +80,12 @@ public final class GlassBackdrop {
     private final int[] targetLocation = new int[2];
     private final int[] sourceLocation = new int[2];
     private float blurRadius;
+    private boolean liquidRefractionEnabled;
+    private float liquidTopRadiusPx;
+    private float liquidBottomRadiusPx;
+    private boolean liquidDarkMode;
+    private int lastEffectWidth = -1;
+    private int lastEffectHeight = -1;
     private boolean recording;
 
     public GlassBackdrop(String name, float blurRadius) {
@@ -93,10 +102,55 @@ public final class GlassBackdrop {
         setRenderEffect();
     }
 
+    /**
+     * Configures optional API 33+ AGSL optical edge refraction synchronized with card/capsule geometry.
+     */
+    public void setLiquidRefraction(boolean enabled, float topRadiusPx, float bottomRadiusPx, boolean darkMode) {
+        if (liquidRefractionEnabled == enabled
+                && Math.abs(liquidTopRadiusPx - topRadiusPx) < 0.5f
+                && Math.abs(liquidBottomRadiusPx - bottomRadiusPx) < 0.5f
+                && liquidDarkMode == darkMode) {
+            return;
+        }
+        liquidRefractionEnabled = enabled;
+        liquidTopRadiusPx = topRadiusPx;
+        liquidBottomRadiusPx = bottomRadiusPx;
+        liquidDarkMode = darkMode;
+        cachedDrawHash = Integer.MIN_VALUE;
+        setRenderEffect();
+    }
+
     private void setRenderEffect() {
-        node.setRenderEffect(RenderEffect.createChainEffect(
+        node.setRenderEffect(createFrostedChain(
+                blurRadius,
+                liquidRefractionEnabled,
+                lastEffectWidth,
+                lastEffectHeight,
+                liquidTopRadiusPx,
+                liquidBottomRadiusPx,
+                liquidDarkMode));
+    }
+
+    /**
+     * Builds the shared monochrome frosted blur + optional API 33+ AGSL optical refraction
+     * effect chain reused by {@link GlassBackdrop} and glass menu backdrops.
+     */
+    public static RenderEffect createFrostedChain(float blurRadius, boolean liquidRefraction,
+                                                int width, int height,
+                                                float topRadiusPx, float bottomRadiusPx,
+                                                boolean darkMode) {
+        RenderEffect base = RenderEffect.createChainEffect(
                 RenderEffect.createColorFilterEffect(new ColorMatrixColorFilter(FROSTED_GLASS_COLORS)),
-                RenderEffect.createBlurEffect(blurRadius, blurRadius, Shader.TileMode.CLAMP)));
+                RenderEffect.createBlurEffect(blurRadius, blurRadius, Shader.TileMode.CLAMP));
+        if (liquidRefraction && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+                && width > 0 && height > 0) {
+            RenderEffect refracted = LiquidGlassShader.applyRefractionEffect(
+                    base, width, height, topRadiusPx, bottomRadiusPx, darkMode, 0.92f);
+            if (refracted != null) {
+                return refracted;
+            }
+        }
+        return base;
     }
 
     /**
@@ -276,12 +330,61 @@ public final class GlassBackdrop {
         }
 
         target.getLocationInWindow(targetLocation);
+        if (width != lastEffectWidth || height != lastEffectHeight) {
+            lastEffectWidth = width;
+            lastEffectHeight = height;
+            if (liquidRefractionEnabled) {
+                setRenderEffect();
+            }
+        }
         node.setPosition(0, 0, width, height);
         RecordingCanvas recordingCanvas = node.beginRecording(width, height);
         recordingCanvas.drawColor(background);
         recording = true;
         recordingDepth++;
         return recordingCanvas;
+    }
+
+    private int cachedDrawHash = Integer.MIN_VALUE;
+    private int cachedDrawBg;
+    private int cachedDrawWidth = -1;
+    private int cachedDrawHeight = -1;
+
+    /**
+     * Draws the cached {@link RenderNode} without re-recording {@code sources} when target size,
+     * background tint, and {@link #copiedStateHash(View)} across {@code sources} are unchanged.
+     */
+    public void drawCached(Canvas canvas, View target, List<View> sources, int background) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+            draw(canvas, target, sources, background);
+            return;
+        }
+        int hash = 17;
+        hash = 31 * hash + sources.size();
+        hash = 31 * hash + target.getTop();
+        hash = 31 * hash + Float.floatToRawIntBits(target.getTranslationY());
+        for (int i = 0, n = sources.size(); i < n; i++) {
+            View source = sources.get(i);
+            if (source != null) {
+                hash = 31 * hash + copiedStateHash(source);
+                hash = 31 * hash + source.getVisibility();
+            }
+        }
+        final int w = target.getWidth();
+        final int h = target.getHeight();
+        if (hash == cachedDrawHash
+                && background == cachedDrawBg
+                && w == cachedDrawWidth
+                && h == cachedDrawHeight
+                && node.hasDisplayList()) {
+            canvas.drawRenderNode(node);
+            return;
+        }
+        cachedDrawHash = hash;
+        cachedDrawBg = background;
+        cachedDrawWidth = w;
+        cachedDrawHeight = h;
+        draw(canvas, target, sources, background);
     }
 
     private void endRecording() {
@@ -297,5 +400,32 @@ public final class GlassBackdrop {
         recording.translate(sourceLocation[0] - targetLocation[0], sourceLocation[1] - targetLocation[1]);
         drawSkippingSurfaceViews(recording, source);
         recording.restoreToCount(saveCount);
+    }
+
+    /**
+     * Finds visible sibling views stacked behind {@code host} (up to 6 ancestor levels)
+     * suitable for backdrop blurring without drawing {@code host} itself.
+     */
+    public static List<View> findBackdropSources(View host) {
+        List<View> sources = new ArrayList<>();
+        View current = host;
+        ViewParent parent = current.getParent();
+        int depth = 0;
+        while (parent instanceof ViewGroup group && depth < 6) {
+            for (int i = 0, count = group.getChildCount(); i < count; i++) {
+                View sibling = group.getChildAt(i);
+                if (sibling == current) {
+                    break;
+                }
+                if (sibling.getVisibility() == View.VISIBLE
+                        && sibling.getWidth() > 0 && sibling.getHeight() > 0) {
+                    sources.add(sibling);
+                }
+            }
+            current = group;
+            parent = current.getParent();
+            depth++;
+        }
+        return sources;
     }
 }

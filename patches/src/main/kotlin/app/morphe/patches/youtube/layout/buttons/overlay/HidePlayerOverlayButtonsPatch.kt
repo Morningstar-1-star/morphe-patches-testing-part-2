@@ -62,6 +62,7 @@ val hidePlayerOverlayButtonsPatch = patch(
                 SwitchPreference("morphe_hide_captions_button"),
                 SwitchPreference("morphe_hide_cast_button"),
                 SwitchPreference("morphe_hide_collapse_button"),
+                SwitchPreference("morphe_show_collapse_on_video_end", summary = true),
                 SwitchPreference("morphe_hide_fullscreen_button"),
                 SwitchPreference("morphe_hide_player_control_buttons_background", summary = true),
                 SwitchPreference("morphe_hide_player_previous_next_buttons", titleKey = "morphe_hide_previous_next_buttons_title"),

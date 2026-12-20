@@ -8,6 +8,9 @@
 package app.morphe.extension.youtube.patches.utils;
 
 import android.app.Activity;
+import android.content.Context;
+import android.content.ContextWrapper;
+import android.content.res.Configuration;
 import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.Rect;
@@ -51,6 +54,9 @@ import app.morphe.extension.youtube.patches.FeedThumbnailScrubPatch;
 import app.morphe.extension.youtube.patches.FeedVideoActionsPatch;
 import app.morphe.extension.youtube.patches.FeedViewCountPatch;
 import app.morphe.extension.youtube.patches.GlassThumbnailBadgesPatch;
+import app.morphe.extension.youtube.patches.LandscapeRelatedMenuHelper;
+import app.morphe.extension.youtube.patches.PlaylistMultiSelectController;
+import app.morphe.extension.youtube.patches.PlaylistPatch;
 import app.morphe.extension.youtube.patches.PostImageDownloadPatch;
 import app.morphe.extension.youtube.patches.PostTranslatePatch;
 import app.morphe.extension.youtube.patches.VideoInformation;
@@ -74,7 +80,7 @@ import app.morphe.extension.youtube.shared.PlayerType;
 @SuppressWarnings("unused")
 public final class FeedVideoCardsPatch {
 
-    private static final boolean ENABLED = FeedEngagementCountsPatch.ENABLED
+    private static final boolean ALWAYS_VIDEO_CARDS = FeedEngagementCountsPatch.ENABLED
             || FeedViewCountPatch.ENABLED
             || FeedThumbnailScrubPatch.ENABLED
             || Settings.FEED_WATCH_LATER_BUTTON.get()
@@ -86,11 +92,15 @@ public final class FeedVideoCardsPatch {
             || PostTranslatePatch.ENABLED
             || GlassThumbnailBadgesPatch.ENABLED;
 
+    private static final boolean POST_CARDS_ENABLED = PostImageDownloadPatch.ENABLED
+            || PostTranslatePatch.ENABLED;
+
+    private static final boolean ENABLED = ALWAYS_VIDEO_CARDS
+            || Settings.LANDSCAPE_RELATED_VIDEO_MENU.get()
+            || POST_CARDS_ENABLED;
+
     /**
-     * If the video of every card is needed. The posts are found by their own texts, so with only
-     * the post features on, the elements of the videos are not parsed and the cards are not matched
-     * to their videos. The elements are parsed on the main thread, while the page loads.
-     * {@link FeedVideoActionsPatch} is also given the video of the card for its long press menu.
+     * If the video of every card is needed.
      */
     private static final boolean VIDEO_CARDS = ENABLED
             && (FeedEngagementCountsPatch.ENABLED
@@ -99,8 +109,33 @@ public final class FeedVideoCardsPatch {
             || Settings.FEED_WATCH_LATER_BUTTON.get()
             || Settings.FEED_LONG_PRESS_MENU.get()
             || FeedVideoActionsPatch.QUEUE_BUTTON_ENABLED
-            // The glass is not drawn on a card that plays its video in the feed.
             || GlassThumbnailBadgesPatch.ENABLED);
+
+    private static boolean isPlayerMaximizedOrFullscreen() {
+        PlayerType current = PlayerType.getCurrent();
+        return current != null && current.isMaximizedOrFullscreen();
+    }
+
+    private static boolean shouldProcessVideoCards() {
+        return VIDEO_CARDS
+                || FeedVideoCardsGating.shouldProcessVideoCards(
+                ALWAYS_VIDEO_CARDS,
+                Settings.LANDSCAPE_RELATED_VIDEO_MENU.get(),
+                isPlayerMaximizedOrFullscreen())
+                || (PlaylistPatch.isPlaylistShown()
+                && (Settings.PLAYLIST_LONG_PRESS_SELECT.get() || Settings.PLAYLIST_FAST_SWIPE_DELETE.get()));
+    }
+
+    private static boolean shouldHookComponentLayout() {
+        return ENABLED
+                || FeedVideoCardsGating.shouldHookComponentLayout(
+                ALWAYS_VIDEO_CARDS,
+                POST_CARDS_ENABLED,
+                Settings.LANDSCAPE_RELATED_VIDEO_MENU.get(),
+                isPlayerMaximizedOrFullscreen())
+                || (PlaylistPatch.isPlaylistShown()
+                && (Settings.PLAYLIST_LONG_PRESS_SELECT.get() || Settings.PLAYLIST_FAST_SWIPE_DELETE.get()));
+    }
 
     /**
      * A card must be as wide as a card of a grid of up to three columns, such as the feed in landscape.
@@ -296,6 +331,51 @@ public final class FeedVideoCardsPatch {
         }
         return videoId.equals(VideoInformation.getVideoId())
                 || videoId.equals(VideoInformation.getPlayerResponseVideoId());
+    }
+
+    /**
+     * @return The video ID bound to {@code host} or a nearby ancestor/descendant host, or null if unknown.
+     */
+    @Nullable
+    public static String getCardVideoId(@Nullable ComponentHost host) {
+        if (host == null) return null;
+        String direct = cardVideoIds.get(host);
+        if (direct != null && !PLAYLIST.equals(direct)) {
+            return direct;
+        }
+        ViewParent parent = host.getParent();
+        for (int i = 0; parent != null && i < 4; i++) {
+            if (parent instanceof ComponentHost ph) {
+                String pid = cardVideoIds.get(ph);
+                if (pid != null && !PLAYLIST.equals(pid)) {
+                    return pid;
+                }
+            }
+            parent = parent.getParent();
+        }
+        for (int i = 0, count = host.getChildCount(); i < count; i++) {
+            if (host.getChildAt(i) instanceof ComponentHost ch) {
+                String cid = cardVideoIds.get(ch);
+                if (cid != null && !PLAYLIST.equals(cid)) {
+                    return cid;
+                }
+            }
+        }
+        return null;
+    }
+
+    public static List<String> getVisibleVideoIds() {
+        List<String> out = new ArrayList<>();
+        synchronized (cardVideoIds) {
+            for (Map.Entry<ComponentHost, String> e : cardVideoIds.entrySet()) {
+                ComponentHost h = e.getKey();
+                String vid = e.getValue();
+                if (h != null && h.isAttachedToWindow() && vid != null && !PLAYLIST.equals(vid) && !out.contains(vid)) {
+                    out.add(vid);
+                }
+            }
+        }
+        return out;
     }
 
     /**
@@ -661,11 +741,14 @@ public final class FeedVideoCardsPatch {
      * Called before what the analyses find is read, so it's read as if the analysis of each element ran when it was parsed.
      */
     public static void awaitElementAnalyses() {
-        if (Thread.holdsLock(analysisLock)) {
-            // Read by an analysis, which finds what the analyses before it found.
+        if (!shouldProcessVideoCards() || Thread.holdsLock(analysisLock)) {
+            // Skip portrait feed stalls or nested analysis reads.
             return;
         }
         final long added = addedAnalyses;
+        if (finishedAnalyses >= added) {
+            return;
+        }
         while (finishedAnalyses < added) {
             runNextAnalysis();
         }
@@ -677,7 +760,7 @@ public final class FeedVideoCardsPatch {
      * Called when an element is parsed. The element is not changed.
      */
     public static byte[] onElementLoaded(byte[] bytes) {
-        if (!VIDEO_CARDS || bytes == null || !contains(bytes, THUMBNAIL_PATH)) {
+        if (!shouldProcessVideoCards() || bytes == null || !contains(bytes, THUMBNAIL_PATH)) {
             return bytes;
         }
         // The bytes are the buffer of the element, which is never changed.
@@ -852,7 +935,7 @@ public final class FeedVideoCardsPatch {
      * of the video do not include. Can be called on any thread.
      */
     public static void addVideoText(String videoId, @Nullable String text) {
-        if (!VIDEO_CARDS || text == null) {
+        if (!shouldProcessVideoCards() || text == null) {
             return;
         }
         String normalized = normalizeText(text);
@@ -891,11 +974,14 @@ public final class FeedVideoCardsPatch {
         final int width = host.getWidth();
         final float density = host.getResources().getDisplayMetrics().density;
         final int screenWidth = host.getResources().getDisplayMetrics().widthPixels;
-        return width >= MIN_WIDTH_DP * density
-                && width >= screenWidth * minWidthOfScreen
-                && host.getHeight() >= width * THUMBNAIL_RATIO + 40 * density
-                // Not the Shorts shelf, or the Shorts player.
-                // Square thumbnails are used too, such as in the Music feed.
+        final boolean landscapeRelated = Settings.LANDSCAPE_RELATED_VIDEO_MENU.get()
+                && PlayerType.getCurrent() == PlayerType.WATCH_WHILE_FULLSCREEN
+                && host.getResources().getConfiguration().orientation == Configuration.ORIENTATION_LANDSCAPE;
+        final float minDp = landscapeRelated ? 140f : MIN_WIDTH_DP;
+        final float minFraction = landscapeRelated ? 0.16f : minWidthOfScreen;
+        return width >= minDp * density
+                && width >= screenWidth * minFraction
+                && host.getHeight() >= width * THUMBNAIL_RATIO + 36 * density
                 && host.getHeight() <= width + MAX_BELOW_THUMBNAIL_DP * density;
     }
 
@@ -1586,7 +1672,7 @@ public final class FeedVideoCardsPatch {
                     continue;
                 }
                 GlassThumbnailBadgesPatch.onRootLaidOut(root);
-                if (!VIDEO_CARDS) {
+                if (!shouldProcessVideoCards()) {
                     // Only the post features are on, which do not use the video of the card.
                     PostImageDownloadPatch.onRootLaidOut(root);
                     PostTranslatePatch.onRootLaidOut(root);
@@ -1853,6 +1939,10 @@ public final class FeedVideoCardsPatch {
                     if (card == sideThumbnail) {
                         FeedViewCountPatch.onRowThumbnailLaidOut(card, PLAYLIST.equals(cardId) ? null : cardId);
                     }
+                    LandscapeRelatedMenuHelper.bindLithoFullscreenCard(
+                            card, PLAYLIST.equals(cardId) ? null : cardId, null);
+                    PlaylistMultiSelectController.syncCardOverlay(
+                            card, PLAYLIST.equals(cardId) ? null : cardId);
                 }
                 final String fullWidthCardVideoId = cards.isEmpty() ? cardVideoId : null;
                 // The root host of a Short of a shelf is the card of the Short.
@@ -1864,6 +1954,8 @@ public final class FeedVideoCardsPatch {
                     FeedViewCountPatch.onCardLaidOut(root, rootVideoId, null);
                 }
                 FeedVideoActionsPatch.onCardLaidOut(root, fullWidthCardVideoId, true);
+                LandscapeRelatedMenuHelper.bindLithoFullscreenCard(root, fullWidthCardVideoId, null);
+                PlaylistMultiSelectController.syncCardOverlay(root, fullWidthCardVideoId);
                 PostImageDownloadPatch.onRootLaidOut(root);
                 PostTranslatePatch.onRootLaidOut(root);
             }
@@ -1965,7 +2057,7 @@ public final class FeedVideoCardsPatch {
      * Called after a host has laid out its children.
      */
     public static void onComponentHostLayout(ComponentHost host) {
-        if (!ENABLED) {
+        if (!shouldHookComponentLayout()) {
             return;
         }
         try {

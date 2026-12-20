@@ -380,6 +380,7 @@ public class SegmentPlaybackController {
         undoAutoSkipRange = null;
         undoAutoSkipRangeToast = null;
         hiddenSkipSegmentsForCurrentVideoTime.clear();
+        SponsorBlockBufferPlanner.clearActiveCap();
     }
 
     private static void maybeShowWhitelistToast() {
@@ -566,8 +567,17 @@ public class SegmentPlaybackController {
                     || playerState().isPlayerTypeNoneOrHidden() // Shorts playback.
                     || segments == null || segments.length == 0
                     || isAdProgressTextVisible()) {
+                SponsorBlockBufferPlanner.clearActiveCap();
                 return;
             }
+            SponsorBlockBufferPlanner.updateFromSegments(
+                    segments,
+                    millis,
+                    video().getVideoLength(),
+                    true,
+                    false,
+                    false
+            );
             Logger.printDebug(() -> "setVideoTime: " + millis);
 
             updateHiddenSegments(millis);

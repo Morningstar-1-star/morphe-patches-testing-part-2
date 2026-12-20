@@ -79,7 +79,9 @@ val addToQueuePatch = patch(
                 },
                 SwitchPreference("morphe_native_queue_fetch_on_scroll", summary = true),
                 SwitchPreference("morphe_native_queue_thumbnail_button", summary = true),
-                SwitchPreference("morphe_native_queue_thumbnail_swap_actions", summary = true)
+                SwitchPreference("morphe_native_queue_thumbnail_swap_actions", summary = true),
+                SwitchPreference("morphe_autoplay_after_queue", summary = true),
+                SwitchPreference("morphe_queue_prebuffer_sponsorblock", summary = true)
             )
         )
 

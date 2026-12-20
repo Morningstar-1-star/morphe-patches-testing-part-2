@@ -16,6 +16,7 @@ import java.util.UUID;
 
 import app.morphe.extension.shared.Logger;
 import app.morphe.extension.shared.Utils;
+import app.morphe.extension.youtube.patches.playback.AccountSwitchPlaybackKeeper;
 import app.morphe.extension.youtube.settings.Settings;
 
 /** Reads the native current-account provider; never reads names, tokens or request headers. */
@@ -60,12 +61,16 @@ public final class RecordingPrivacy {
             salt = preferences.getString("salt", UUID.randomUUID().toString());
         }
         String account = null;
+        String rawKey = null;
         boolean incognito = false;
         try {
             Source provider = source;
             Identity identity = provider == null ? null : provider.patch_seriesTrackerIdentity();
             if (identity != null && identity.key != null) {
                 incognito = identity.incognito;
+                if (!incognito && !identity.key.isEmpty()) {
+                    rawKey = identity.key;
+                }
                 // Only the digest of the opaque identity is persisted for consent matching.
                 byte[] digest = MessageDigest.getInstance("SHA-256").digest(
                         (salt + "\0" + identity.key)
@@ -82,6 +87,9 @@ public final class RecordingPrivacy {
             Logger.printException(() -> "refresh failure", ex);
         }
         policy.observe(account, incognito, Settings.SERIES_TRACKER_RECORD_PROGRESS.get());
+        if (rawKey != null && !incognito) {
+            AccountSwitchPlaybackKeeper.onAccountIdentityObserved(rawKey);
+        }
     }
 
     static synchronized boolean allowsRecording() {

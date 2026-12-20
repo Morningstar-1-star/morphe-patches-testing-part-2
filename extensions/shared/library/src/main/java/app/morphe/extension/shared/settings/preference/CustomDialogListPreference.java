@@ -349,14 +349,30 @@ public class CustomDialogListPreference extends ListPreference implements Settin
         setValue(value);
         final int entryIndex = findIndexOfValue(value);
         if (entryIndex >= 0) {
-            setSummary(getEntries()[entryIndex]);
+            setSummarySafe(getEntries()[entryIndex]);
         } else {
             // Value is not an available option.
             // User manually edited import data, or options changed and current selection is no longer available.
             // Still show the value in the summary, so it's clear that something is selected.
-            setSummary(value);
+            setSummarySafe(value);
         }
         setEnabled(setting.isAvailable());
+    }
+
+    /**
+     * {@link ListPreference#getSummary()} passes the summary through {@link String#format},
+     * which throws {@link java.util.UnknownFormatConversionException} when an entry contains
+     * a literal '%' (such as "80%", "90%", "100%"). Escape '%' before delegating.
+     */
+    private void setSummarySafe(@Nullable CharSequence summary) {
+        if (summary != null) {
+            String text = summary.toString();
+            if (text.indexOf('%') >= 0) {
+                setSummary(text.replace("%", "%%"));
+                return;
+            }
+        }
+        setSummary(summary);
     }
 
     /**
@@ -479,7 +495,7 @@ public class CustomDialogListPreference extends ListPreference implements Settin
                         // Update summaries from the original entries (without highlighting).
                         CharSequence[] originalEntries = getEntries();
                         if (originalEntries != null && position < originalEntries.length) {
-                            setSummary(originalEntries[position]);
+                            setSummarySafe(originalEntries[position]);
                         }
                     }
                 }

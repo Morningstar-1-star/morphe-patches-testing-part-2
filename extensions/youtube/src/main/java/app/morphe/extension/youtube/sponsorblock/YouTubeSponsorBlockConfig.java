@@ -24,6 +24,7 @@ import app.morphe.extension.shared.settings.Setting;
 import app.morphe.extension.shared.settings.StringSetting;
 import app.morphe.extension.shared.sponsorblock.SegmentPlaybackController;
 import app.morphe.extension.shared.sponsorblock.SponsorBlockApi;
+import app.morphe.extension.shared.sponsorblock.SponsorBlockBufferPlanner;
 import app.morphe.extension.shared.sponsorblock.SponsorBlockApi.CategorySettingsProvider;
 import app.morphe.extension.shared.sponsorblock.SponsorBlockApi.ChannelWhitelistAdapter;
 import app.morphe.extension.shared.sponsorblock.SponsorBlockApi.Configuration;
@@ -37,6 +38,7 @@ import app.morphe.extension.shared.sponsorblock.objects.SponsorChapter;
 import app.morphe.extension.shared.sponsorblock.objects.SponsorSegment;
 import app.morphe.extension.youtube.patches.DownloadsPatch;
 import app.morphe.extension.youtube.patches.VideoInformation;
+import app.morphe.extension.youtube.patches.queue.QueuePrebufferController;
 import app.morphe.extension.youtube.settings.Settings;
 import app.morphe.extension.youtube.shared.PlayerControlsVisibility;
 import app.morphe.extension.youtube.shared.PlayerType;
@@ -76,6 +78,7 @@ public final class YouTubeSponsorBlockConfig implements Configuration {
                     SegmentPlaybackController.onPlayerTypeChanged());
 
             VideoInformation.onChannelIdChange.addObserver(SegmentPlaybackController::onChannelIdChange);
+            SponsorBlockBufferPlanner.setEnabled(Settings.SB_SKIP_BUFFER_PRELOAD.get());
 
             // Mirrors the side effects the legacy SponsorBlockPreferenceGroup applied from its
             // updateUI() pass when the user changed an SB setting.
@@ -101,6 +104,8 @@ public final class YouTubeSponsorBlockConfig implements Configuration {
         } else if (key.equals(Settings.SB_SQUARE_LAYOUT.key)
                 || key.equals(Settings.SB_COMPACT_SKIP_BUTTON.key)) {
             SponsorBlockViewController.updateLayout();
+        } else if (key.equals(Settings.SB_SKIP_BUFFER_PRELOAD.key)) {
+            SponsorBlockBufferPlanner.setEnabled(Settings.SB_SKIP_BUFFER_PRELOAD.get());
         }
     }
 
@@ -119,12 +124,40 @@ public final class YouTubeSponsorBlockConfig implements Configuration {
     @SuppressWarnings("unused")
     public static void setVideoTime(long millis) {
         SegmentPlaybackController.setVideoTime(millis);
+        QueuePrebufferController.onPlaybackProgress(
+                VideoInformation.getVideoId(),
+                millis,
+                VideoInformation.getVideoLength()
+        );
     }
 
     /** Injection point. */
     @SuppressWarnings("unused")
     public static void setCurrentVideoId(@Nullable String videoId) {
         SegmentPlaybackController.setCurrentVideoId(videoId);
+        if (videoId != null && !videoId.isEmpty()) {
+            final long preSkipMs = QueuePrebufferController.getPrebufferedStartMs(videoId);
+            if (preSkipMs > 2_000L
+                    && Settings.SB_ENABLED.get()
+                    && Settings.QUEUE_PREBUFFER_SPONSORBLOCK.get()) {
+                Utils.runOnMainThreadDelayed(() -> {
+                    if (videoId.equals(VideoInformation.getVideoId())
+                            && VideoInformation.getVideoTime() >= 0L
+                            && VideoInformation.getVideoTime() < 2_500L
+                            && VideoInformation.getVideoLength() > preSkipMs + 1_000L) {
+                        VideoInformation.seekTo(preSkipMs);
+                    }
+                }, 60L);
+                Utils.runOnMainThreadDelayed(() -> {
+                    if (videoId.equals(VideoInformation.getVideoId())
+                            && VideoInformation.getVideoTime() >= 0L
+                            && VideoInformation.getVideoTime() < 2_500L
+                            && VideoInformation.getVideoLength() > preSkipMs + 1_000L) {
+                        VideoInformation.seekTo(preSkipMs);
+                    }
+                }, 220L);
+            }
+        }
     }
 
     /** Injection point. */

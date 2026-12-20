@@ -104,6 +104,8 @@ val playlistPatch = patch(
         if (is_21_05_or_greater) {
             PreferenceScreen.FEED_PLAYLISTS.addPreferences(
                 SwitchPreference("morphe_playlist_long_press_drag", summary = true),
+                SwitchPreference("morphe_playlist_long_press_select", summary = true),
+                SwitchPreference("morphe_playlist_fast_swipe_delete", summary = true),
             )
 
             FeedComponentHostTouchFingerprint.method.addInstructions(

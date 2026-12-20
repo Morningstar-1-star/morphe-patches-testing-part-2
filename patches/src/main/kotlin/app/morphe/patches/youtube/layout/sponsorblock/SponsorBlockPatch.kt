@@ -133,6 +133,7 @@ private val sponsorBlockResourcePatch = patch {
                 titleKey = "morphe_general_title",
                 sorting = PreferenceScreenPreference.Sorting.UNSORTED,
                 preferences = setOf(
+                    SwitchPreference("morphe_sb_skip_buffer_preload", summary = true),
                     SwitchPreference("morphe_sb_offline_segments", summary = true),
                     SwitchPreference("morphe_sb_toast_on_connection_error", titleKey = "morphe_toast_on_connection_error_title", summary = true),
                     SwitchPreference("morphe_sb_track_skip_count", summary = true),

@@ -60,6 +60,7 @@ import app.morphe.extension.youtube.innertube.FeedCardLayoutOuterClass.LikeStatu
 import app.morphe.extension.youtube.innertube.FeedCardLayoutOuterClass.LikeTarget;
 import app.morphe.extension.youtube.innertube.FeedCardLayoutOuterClass.LockupModel;
 import app.morphe.extension.youtube.innertube.FeedCardLayoutOuterClass.LockupViewModelHolder;
+<<<<<<< HEAD
 import app.morphe.extension.youtube.innertube.FeedCardLayoutOuterClass.QuickActionButton;
 import app.morphe.extension.youtube.innertube.FeedCardLayoutOuterClass.QuickActionsModel;
 import app.morphe.extension.youtube.innertube.FeedCardLayoutOuterClass.ReelActionBarViewModel;
@@ -71,6 +72,11 @@ import app.morphe.extension.youtube.innertube.FeedCardLayoutOuterClass.SignInEnd
 import app.morphe.extension.youtube.innertube.FeedCardLayoutOuterClass.SubscribeButtonContent;
 import app.morphe.extension.youtube.innertube.FeedCardLayoutOuterClass.SubscribeButtonViewModel;
 import app.morphe.extension.youtube.innertube.FeedCardLayoutOuterClass.SubscribeButtonViewModelHolder;
+=======
+import app.morphe.extension.youtube.innertube.FeedCardLayoutOuterClass.ReelActionBarViewModel;
+import app.morphe.extension.youtube.innertube.FeedCardLayoutOuterClass.ReelPlayerOverlayViewModel;
+import app.morphe.extension.youtube.innertube.FeedCardLayoutOuterClass.SignInEndpoint;
+>>>>>>> ci-dev
 import app.morphe.extension.youtube.innertube.FeedCardLayoutOuterClass.ToggleButtonViewModel;
 import app.morphe.extension.youtube.innertube.FeedCardLayoutOuterClass.VideoActionBarData;
 import app.morphe.extension.youtube.innertube.FeedCardLayoutOuterClass.VideoActionBarItem;
@@ -149,6 +155,7 @@ public final class GhostPlayPatch {
     private static final Set<String> ghostVideoIds = newVideoIdSet();
 
     /**
+<<<<<<< HEAD
      * Ghost video IDs saved to YouTube watch history during this app session.
      */
     private static final Set<String> savedToHistoryVideoIds = newVideoIdSet();
@@ -159,6 +166,8 @@ public final class GhostPlayPatch {
     private static final Set<String> savingToHistoryVideoIds = new HashSet<>();
 
     /**
+=======
+>>>>>>> ci-dev
      * Video IDs of the watch pages and of the Shorts loaded without the signed in account.
      * The Save button of these pages signs in, instead of saving the video.
      */
@@ -178,6 +187,7 @@ public final class GhostPlayPatch {
     private static final String VIDEO_ACTION_BAR_TEMPLATE = "video_action_bar.e";
 
     /**
+<<<<<<< HEAD
      * Template of the channel bar of the watch page (contains the Subscribe button).
      */
     private static final String COMPACT_CHANNEL_BAR_TEMPLATE = "compact_channel_bar.e";
@@ -188,25 +198,33 @@ public final class GhostPlayPatch {
     private static final String QUICK_ACTIONS_TEMPLATE = "quick_actions.e";
 
     /**
+=======
+>>>>>>> ci-dev
      * Template of the buttons and texts over a Short of the Shorts player.
      */
     private static final String REEL_PLAYER_OVERLAY_TEMPLATE = "reel_player_overlay.e";
 
     /**
+<<<<<<< HEAD
      * Standalone Shorts templates used on older YouTube versions instead of {@link #REEL_PLAYER_OVERLAY_TEMPLATE}.
      */
     private static final String REEL_ACTION_BAR_TEMPLATE = "reel_action_bar.e";
     private static final String REEL_METAPANEL_TEMPLATE = "reel_metapanel.e";
 
     /**
+=======
+>>>>>>> ci-dev
      * Start of the visibility key of the Shorts player overlay, which ends with the video ID of the Short.
      */
     private static final String REEL_VIDEO_ID_KEY_PREFIX = "reel_content_visibility_trigger_condition:";
 
+<<<<<<< HEAD
     private static final int LIKE_STATUS_LIKE = 0;
     private static final int LIKE_STATUS_DISLIKE = 1;
     private static final int LIKE_STATUS_INDIFFERENT = 2;
 
+=======
+>>>>>>> ci-dev
     private static volatile boolean runtimeInitialized = false;
     private static volatile long timedGhostUntilMs = 0L;
 
@@ -899,12 +917,25 @@ public final class GhostPlayPatch {
     /**
      * Injection point.
      * <p>
+<<<<<<< HEAD
      * The watch page and the Short of the Shorts player loaded without the account have buttons that
      * sign in, which opens the account switcher because an account is signed in. The Save, Like,
      * Dislike and Subscribe buttons get the command that does their action with the account instead.
      */
     public static byte[] restoreSaveButton(byte[] bytes) {
         if (!hasAnonymousResponses()) {
+=======
+     * The watch page and the Short of the Shorts player loaded without the account have a Save button
+     * that signs in, which opens the account switcher because an account is signed in. The button opens
+     * the Save to playlist panel of the app instead, which saves the video with the account.
+     */
+    public static byte[] restoreSaveButton(byte[] bytes) {
+        if (anonymousWatchPageVideoIds.isEmpty() && anonymousShortsWithoutVideoId.get() == 0) {
+            return bytes;
+        }
+        String elementText = FeedVideoCardsPatch.getElementText(bytes);
+        if (!elementText.contains(VIDEO_ACTION_BAR_TEMPLATE) && !elementText.contains(REEL_PLAYER_OVERLAY_TEMPLATE)) {
+>>>>>>> ci-dev
             return bytes;
         }
         return restoreActionButtons(bytes, FeedVideoCardsPatch.getElementText(bytes));
@@ -918,9 +949,48 @@ public final class GhostPlayPatch {
 
             Element element = Element.parseFrom(bytes);
             ComponentType componentType = element.getType().getComponentType();
+<<<<<<< HEAD
             ElementModel newModel = withActionCommands(componentType.getModel());
             if (newModel == null) {
                 return bytes;
+=======
+            ElementModel model = componentType.getModel();
+            ElementModel newModel;
+            if (model.hasVideoActionBarModel()) {
+                // Action bar that is not collapsed, such as on tablets.
+                VideoActionBarModel actionBarModel = model.getVideoActionBarModel();
+                VideoActionBarData data = actionBarModel.getVideoActionBarData();
+                List<VideoActionBarItem> actions = withSaveCommands(data.getActionsList());
+                if (actions == null) {
+                    return bytes;
+                }
+                newModel = model.toBuilder()
+                        .setVideoActionBarModel(actionBarModel.toBuilder()
+                                .setVideoActionBarData(data.toBuilder().clearActions().addAllActions(actions)))
+                        .build();
+            } else {
+                LockupModel lockupModel = model.getLockupModel();
+                LockupViewModelHolder viewModel = lockupModel.getViewModel();
+                LockupViewModelHolder.Builder newViewModel;
+                if (viewModel.hasReelPlayerOverlayViewModel()) {
+                    ReelPlayerOverlayViewModel overlay = withShortsSaveCommand(viewModel.getReelPlayerOverlayViewModel());
+                    if (overlay == null) {
+                        return bytes;
+                    }
+                    newViewModel = viewModel.toBuilder().setReelPlayerOverlayViewModel(overlay);
+                } else {
+                    VideoActionBarViewModel actionBar = viewModel.getVideoActionBarViewModel();
+                    List<VideoActionBarItem> actions = withSaveCommands(actionBar.getActionsList());
+                    if (actions == null) {
+                        return bytes;
+                    }
+                    newViewModel = viewModel.toBuilder()
+                            .setVideoActionBarViewModel(actionBar.toBuilder().clearActions().addAllActions(actions));
+                }
+                newModel = model.toBuilder()
+                        .setLockupModel(lockupModel.toBuilder().setViewModel(newViewModel))
+                        .build();
+>>>>>>> ci-dev
             }
 
             return element.toBuilder()
@@ -1086,6 +1156,7 @@ public final class GhostPlayPatch {
                     .build();
         }
 
+<<<<<<< HEAD
         if (content.hasSubscribeButton()) {
             CompactChannelBarViewModel channelBar = CompactChannelBarViewModel.parseFrom(content.getSubscribeButton());
             SubscribeButtonViewModelHolder subscribeButton = withSubscribeCommand(channelBar.getSubscribeButton());
@@ -1165,10 +1236,28 @@ public final class GhostPlayPatch {
         }
         return content.toBuilder()
                 .setToggleButton(toggleButtonWithSaveCommand(toggleButton, videoId))
+=======
+        AddToPlaylistButtonViewModel saveButton = content.getSaveButton();
+        ToggleButtonViewModel toggleButton = saveButton.getToggleButtonViewModel().getToggleButtonViewModel();
+        SignInEndpoint signIn = signInEndpoint(toggleButton.getDefaultButtonViewModel().getButtonViewModel().getOnTap());
+        if (signIn == null) {
+            return content;
+        }
+        String videoId = signIn.getNextEndpoint().getWatchEndpoint().getVideoId();
+        if (videoId.isEmpty() || !anonymousWatchPageVideoIds.contains(videoId)) {
+            return content;
+        }
+
+        return content.toBuilder()
+                .setSaveButton(saveButton.toBuilder()
+                        .setToggleButtonViewModel(saveButton.getToggleButtonViewModel().toBuilder()
+                                .setToggleButtonViewModel(toggleButtonWithSaveCommand(toggleButton, videoId))))
+>>>>>>> ci-dev
                 .build();
     }
 
     /**
+<<<<<<< HEAD
      * The signed out Subscribe button signs in and then runs the subscribe command, which is run directly.
      *
      * @return The button that subscribes, or null if the button does not sign in to subscribe.
@@ -1197,12 +1286,20 @@ public final class GhostPlayPatch {
     @Nullable
     private static ReelPlayerOverlayViewModel withShortsOverlayCommands(ReelPlayerOverlayViewModel overlay) {
         // The buttons of a Short sign in without the video, which is only in the key of the overlay.
+=======
+     * @return The overlay with the Save button that signs in changed, or null if no button changed.
+     */
+    @Nullable
+    private static ReelPlayerOverlayViewModel withShortsSaveCommand(ReelPlayerOverlayViewModel overlay) {
+        // The Save button of a Short signs in without the video, which is only in the key of the overlay.
+>>>>>>> ci-dev
         String key = overlay.getContentVisibilityTriggerConditionIdentifier();
         if (!key.startsWith(REEL_VIDEO_ID_KEY_PREFIX)) {
             return null;
         }
         String videoId = key.substring(REEL_VIDEO_ID_KEY_PREFIX.length());
 
+<<<<<<< HEAD
         ReelActionBarViewModel actionBar = withShortsActionBarCommands(
                 overlay.getActionBar().getReelActionBarViewModel(), videoId);
         ReelMetapanelViewModel metapanel = withShortsMetapanelCommands(
@@ -1328,6 +1425,35 @@ public final class GhostPlayPatch {
                                 .setStatus(status)
                                 .setTarget(LikeTarget.newBuilder().setVideoId(videoId))))
                 .build();
+=======
+        ReelActionBarViewModel actionBar = overlay.getActionBar().getReelActionBarViewModel();
+        for (int i = 0, count = actionBar.getButtonsCount(); i < count; i++) {
+            VideoActionBarItemContent button = actionBar.getButtons(i);
+            // The like and dislike buttons have their own model, so the Save button is the toggle button that signs in.
+            if (!button.hasToggleButton() || signInEndpoint(
+                    button.getToggleButton().getDefaultButtonViewModel().getButtonViewModel().getOnTap()) == null) {
+                continue;
+            }
+            // Only a response loaded without the account has a button that signs in, so a Short that is not
+            // known is a Short loaded without the account whose video was chosen by the server.
+            if (!anonymousWatchPageVideoIds.contains(videoId)) {
+                if (anonymousShortsWithoutVideoId.getAndUpdate(pending -> Math.max(0, pending - 1)) == 0) {
+                    return null;
+                }
+                // The element is parsed again when it is converted.
+                anonymousWatchPageVideoIds.add(videoId);
+            }
+
+            VideoActionBarItemContent newButton = button.toBuilder()
+                    .setToggleButton(toggleButtonWithSaveCommand(button.getToggleButton(), videoId))
+                    .build();
+            return overlay.toBuilder()
+                    .setActionBar(overlay.getActionBar().toBuilder()
+                            .setReelActionBarViewModel(actionBar.toBuilder().setButtons(i, newButton)))
+                    .build();
+        }
+        return null;
+>>>>>>> ci-dev
     }
 
     /**
@@ -1340,12 +1466,15 @@ public final class GhostPlayPatch {
                 .setInnertubeCommand(InnertubeCommand.newBuilder()
                         .setAddToPlaylistEndpoint(AddToPlaylistEndpoint.newBuilder().setVideoId(videoId)))
                 .build();
+<<<<<<< HEAD
         return toggleButtonWithCommands(toggleButton, saveCommand, saveCommand);
     }
 
     private static ToggleButtonViewModel toggleButtonWithCommands(ToggleButtonViewModel toggleButton,
                                                                   InnertubeCommandHolder defaultCommand,
                                                                   InnertubeCommandHolder toggledCommand) {
+=======
+>>>>>>> ci-dev
         ButtonViewModel defaultButton = toggleButton.getDefaultButtonViewModel().getButtonViewModel();
         ToggleButtonViewModel.Builder newToggleButton = toggleButton.toBuilder()
                 .setDefaultButtonViewModel(toggleButton.getDefaultButtonViewModel().toBuilder()

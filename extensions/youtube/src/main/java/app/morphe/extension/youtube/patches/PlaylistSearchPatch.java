@@ -24,10 +24,14 @@ import app.morphe.extension.shared.ResourceUtils;
 import app.morphe.extension.shared.Utils;
 import app.morphe.extension.shared.innertube.utils.AuthUtils;
 import app.morphe.extension.shared.theme.ThemeUtils;
+import app.morphe.extension.youtube.patches.notifications.CommentRepliesSheet;
+import app.morphe.extension.youtube.patches.playlisttags.PlaylistTagsMenu;
 import app.morphe.extension.youtube.patches.utils.SearchDialog;
 import app.morphe.extension.youtube.patches.utils.SearchResultsSheet;
 import app.morphe.extension.youtube.patches.utils.requests.PlaylistSearchRequest;
 import app.morphe.extension.youtube.settings.Settings;
+import app.morphe.extension.youtube.shared.NavigationBar;
+import app.morphe.extension.youtube.shared.NavigationBar.NavigationButton;
 
 /**
  * Adds a search button to the action bar of a playlist page, which searches only that playlist.
@@ -44,6 +48,7 @@ public final class PlaylistSearchPatch {
     private static final int MENU_SEARCH_ID = ResourceUtils.getIdIdentifier("menu_search");
 
     private static final int MENU_ITEM_ID = View.generateViewId();
+    private static final int COMMENT_REPLIES_MENU_ITEM_ID = View.generateViewId();
 
     /**
      * Browse id of the page the user is on.
@@ -54,6 +59,8 @@ public final class PlaylistSearchPatch {
      * Playlist search item of the action bar menu that was created last.
      */
     private static WeakReference<MenuItem> menuItemRef = new WeakReference<>(null);
+    private static WeakReference<MenuItem> commentRepliesMenuItemRef = new WeakReference<>(null);
+    private static volatile boolean navListenerRegistered;
 
     /**
      * Injection point.
@@ -61,12 +68,12 @@ public final class PlaylistSearchPatch {
      */
     public static void setBrowseId(@Nullable String browseId) {
         try {
-            if (!Settings.PLAYLIST_SEARCH.get()) {
-                return;
-            }
-
             currentBrowseId = browseId == null ? "" : browseId;
-            updateMenuItem();
+            if (Settings.PLAYLIST_SEARCH.get() || Settings.PLAYLIST_TAGS.get()) {
+                PlaylistTagsMenu.setBrowseId(currentBrowseId);
+                updateMenuItem();
+            }
+            updateCommentRepliesMenuItem();
         } catch (Exception ex) {
             Logger.printException(() -> "setBrowseId failure", ex);
         }
@@ -87,12 +94,25 @@ public final class PlaylistSearchPatch {
      */
     public static void addSearchMenuItem(Menu menu) {
         try {
-            if (!Settings.PLAYLIST_SEARCH.get()) {
+            MenuItem searchItem = menu.findItem(MENU_SEARCH_ID);
+
+            if (Settings.COMMENT_REPLIES_INBOX.get()) {
+                addCommentRepliesMenuItem(menu, searchItem);
+            }
+
+            if (!Settings.PLAYLIST_SEARCH.get() && !Settings.PLAYLIST_TAGS.get()) {
                 return;
             }
 
-            MenuItem searchItem = menu.findItem(MENU_SEARCH_ID);
-            if (searchItem == null || menu.findItem(MENU_ITEM_ID) != null) {
+            if (searchItem == null) {
+                return;
+            }
+
+            if (Settings.PLAYLIST_TAGS.get()) {
+                PlaylistTagsMenu.addTagsMenuItem(menu, searchItem, currentBrowseId);
+            }
+
+            if (!Settings.PLAYLIST_SEARCH.get() || menu.findItem(MENU_ITEM_ID) != null) {
                 return;
             }
 
@@ -116,6 +136,51 @@ public final class PlaylistSearchPatch {
             updateMenuItem();
         } catch (Exception ex) {
             Logger.printException(() -> "addSearchMenuItem failure", ex);
+        }
+    }
+
+    private static void addCommentRepliesMenuItem(Menu menu, @Nullable MenuItem searchItem) {
+        try {
+            if (!navListenerRegistered) {
+                navListenerRegistered = true;
+                NavigationBar.addOnNavigationButtonChangedListener(btn ->
+                        Utils.runOnMainThreadNowOrLater(PlaylistSearchPatch::updateCommentRepliesMenuItem));
+            }
+            if (menu.findItem(COMMENT_REPLIES_MENU_ITEM_ID) != null) {
+                updateCommentRepliesMenuItem();
+                return;
+            }
+            Drawable icon = ResourceUtils.getDrawable("morphe_comment_search_button");
+            if (icon == null) {
+                icon = ResourceUtils.getDrawable("morphe_comment_tags_button");
+            }
+            if (icon == null) {
+                return;
+            }
+            icon.mutate().setTint(ThemeUtils.getAppForegroundColor());
+
+            int order = searchItem != null ? Math.max(0, searchItem.getOrder() - 3) : 0;
+            MenuItem repliesItem = menu.add(Menu.NONE, COMMENT_REPLIES_MENU_ITEM_ID, order,
+                    str("morphe_comment_replies_menu_title"));
+            repliesItem.setIcon(icon);
+            repliesItem.setShowAsAction(MenuItem.SHOW_AS_ACTION_IF_ROOM);
+            repliesItem.setOnMenuItemClickListener(item -> {
+                CommentRepliesSheet.show(Utils.getActivity());
+                return true;
+            });
+            commentRepliesMenuItemRef = new WeakReference<>(repliesItem);
+            updateCommentRepliesMenuItem();
+        } catch (Exception ex) {
+            Logger.printException(() -> "addCommentRepliesMenuItem failure", ex);
+        }
+    }
+
+    private static void updateCommentRepliesMenuItem() {
+        MenuItem item = commentRepliesMenuItemRef.get();
+        if (item != null) {
+            final boolean isNotifications = currentBrowseId.startsWith("FEnotifications")
+                    || NavigationButton.getSelectedNavigationButton() == NavigationButton.NOTIFICATIONS;
+            item.setVisible(Settings.COMMENT_REPLIES_INBOX.get() && isNotifications);
         }
     }
 

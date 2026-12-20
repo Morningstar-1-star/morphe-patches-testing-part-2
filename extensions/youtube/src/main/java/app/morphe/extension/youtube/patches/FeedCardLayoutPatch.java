@@ -475,6 +475,17 @@ public class FeedCardLayoutPatch {
     private static final ByteTrieSearch blurredBottomBackgroundSearch = new ByteTrieSearch(
             new byte[]{(byte) 0x88, (byte) 0xB5, (byte) 0xF4, 0x01, 0x01});
     /**
+     * Horizontal three-dot overflow icon names used on newer YouTube feed cards, replaced with vertical dots.
+     */
+    private static final ByteTrieSearch horizontalOverflowSearch = new ByteTrieSearch(
+            ByteTrieSearch.convertStringsToBytes(
+                    "MORE_HORIZ",
+                    "OVERFLOW_HORIZONTAL",
+                    "overflow_horizontal",
+                    "more_horiz"
+            )
+    );
+    /**
      * Labels of the shelf headers, in the bytes of the converted elements.
      */
     private static final ByteTrieSearch shelfHeaderLabelSearch = new ByteTrieSearch(
@@ -875,7 +886,8 @@ public class FeedCardLayoutPatch {
             // the cards of a newer A/B test, see feedShowsCards(). The cards only get the avatar glow
             // instead of the blurred background at the bottom.
             if ((!newServerCardsShown && defaultLayoutSearch.matches(bytes))
-                    || blurredBottomBackgroundSearch.matches(bytes)) {
+                    || blurredBottomBackgroundSearch.matches(bytes)
+                    || horizontalOverflowSearch.matches(bytes)) {
                 try {
                     Element element = Element.parseFrom(bytes);
                     ComponentType componentType = element.getType().getComponentType();
@@ -892,38 +904,43 @@ public class FeedCardLayoutPatch {
                         newServerCardsShown = true;
                     }
 
-                    // The cards of a newer A/B test have a blurred background at the bottom, which RenderNext draws
-                    // as a fade into the card. The app is always rendered with Litho, which draws it as a panel with
-                    // rounded corners that show light arcs on the card, so the cards get the avatar glow of the
-                    // layouts with the avatar glow instead, a background that fades from the colors of the avatar
-                    // of the channel into the card, as the fade of RenderNext. The rest of the style of the server
-                    // is kept, such as the rounded corners.
-                    // The label of the card ends with the marker of the converted cards, so the background of the
-                    // card is found and keeps its color, see getCardColor().
-                    LockupModel card = model.getLockupModel();
-                    ElementsExperiments experiments = card.getContext().getElementsExperiments();
-                    CardLayoutExperiments cardExperiments = experiments.getCardLayoutExperiments();
-                    if (isCard && cardExperiments.getEnableBlurredBottomBackground()) {
-                        LockupViewModel lockupViewModel = card.getViewModel().getLockupViewModel();
-                        RendererContext rendererContext = lockupViewModel.getRendererContext();
-                        AccessibilityContext accessibility = rendererContext.getAccessibilityContext();
-                        return element.toBuilder()
-                                .setType(element.getType().toBuilder().setComponentType(componentType.toBuilder()
-                                        .setModel(model.toBuilder().setLockupModel(card.toBuilder()
-                                                .setContext(card.getContext().toBuilder()
-                                                        .setElementsExperiments(experiments.toBuilder()
-                                                                .setCardLayoutExperiments(cardExperiments.toBuilder()
-                                                                        .clearEnableBlurredBottomBackground()
-                                                                        .setEnableColorSampledBackground(true)
-                                                                        .setEnableMetadataBackground(true))))
-                                                .setViewModel(card.getViewModel().toBuilder()
-                                                        .setLockupViewModel(lockupViewModel.toBuilder()
-                                                                .setRendererContext(rendererContext.toBuilder()
-                                                                        .setAccessibilityContext(accessibility.toBuilder()
-                                                                                .setLabel(accessibility.getLabel()
-                                                                                        + CARD_LABEL_MARKER)))))))))
-                                .build()
-                                .toByteArray();
+                    if (isCard) {
+                        LockupModel card = model.getLockupModel();
+                        boolean modified = false;
+                        LockupModel verticalCard = replaceHorizontalMenuButton(card);
+                        if (verticalCard != null) {
+                            card = verticalCard;
+                            modified = true;
+                        }
+                        ElementsExperiments experiments = card.getContext().getElementsExperiments();
+                        CardLayoutExperiments cardExperiments = experiments.getCardLayoutExperiments();
+                        if (cardExperiments.getEnableBlurredBottomBackground()) {
+                            LockupViewModel lockupViewModel = card.getViewModel().getLockupViewModel();
+                            RendererContext rendererContext = lockupViewModel.getRendererContext();
+                            AccessibilityContext accessibility = rendererContext.getAccessibilityContext();
+                            card = card.toBuilder()
+                                    .setContext(card.getContext().toBuilder()
+                                            .setElementsExperiments(experiments.toBuilder()
+                                                    .setCardLayoutExperiments(cardExperiments.toBuilder()
+                                                            .clearEnableBlurredBottomBackground()
+                                                            .setEnableColorSampledBackground(true)
+                                                            .setEnableMetadataBackground(true))))
+                                    .setViewModel(card.getViewModel().toBuilder()
+                                            .setLockupViewModel(lockupViewModel.toBuilder()
+                                                    .setRendererContext(rendererContext.toBuilder()
+                                                            .setAccessibilityContext(accessibility.toBuilder()
+                                                                    .setLabel(accessibility.getLabel()
+                                                                            + CARD_LABEL_MARKER)))))
+                                    .build();
+                            modified = true;
+                        }
+                        if (modified) {
+                            return element.toBuilder()
+                                    .setType(element.getType().toBuilder().setComponentType(componentType.toBuilder()
+                                            .setModel(model.toBuilder().setLockupModel(card))))
+                                    .build()
+                                    .toByteArray();
+                        }
                     }
                 } catch (Exception ex) {
                     Logger.printException(() -> "setFeedCardLayout failure", ex);
@@ -977,6 +994,25 @@ public class FeedCardLayoutPatch {
                 }
                 // The cards that YouTube sends are checked for their padding.
                 if (!CARD_LAYOUT || !elementText.contains(CARD_TEMPLATE)) {
+                    if (horizontalOverflowSearch.matches(bytes)) {
+                        try {
+                            Element fallbackEl = Element.parseFrom(bytes);
+                            ComponentType fallbackCt = fallbackEl.getType().getComponentType();
+                            ElementModel fallbackModel = fallbackCt.getModel();
+                            if (fallbackModel.hasLockupModel()) {
+                                LockupModel verticalCard = replaceHorizontalMenuButton(fallbackModel.getLockupModel());
+                                if (verticalCard != null) {
+                                    return fallbackEl.toBuilder()
+                                            .setType(fallbackEl.getType().toBuilder().setComponentType(fallbackCt.toBuilder()
+                                                    .setModel(fallbackModel.toBuilder().setLockupModel(verticalCard))))
+                                            .build()
+                                            .toByteArray();
+                                }
+                            }
+                        } catch (Exception ex) {
+                            Logger.printException(() -> "replaceHorizontalMenuButton fallback failure", ex);
+                        }
+                    }
                     return bytes;
                 }
             }
@@ -1605,8 +1641,13 @@ public class FeedCardLayoutPatch {
                 // is not drawn. The videos also lose the buttons, which the classic layout does not have.
                 ElementsExperiments experiments = card.getContext().getElementsExperiments();
                 LockupModel withoutButtons = converted == null ? removeActionButtons(card) : null;
-                if (withoutButtons != null || (converted == null && experiments.hasCardLayoutExperiments())) {
-                    LockupModel classicCard = withoutButtons == null ? card : withoutButtons;
+                LockupModel verticalCard = converted == null
+                        ? replaceHorizontalMenuButton(withoutButtons == null ? card : withoutButtons)
+                        : null;
+                if (withoutButtons != null || verticalCard != null
+                        || (converted == null && experiments.hasCardLayoutExperiments())) {
+                    LockupModel classicCard = verticalCard != null ? verticalCard
+                            : (withoutButtons != null ? withoutButtons : card);
                     converted = componentType.toBuilder()
                             .setModel(model.toBuilder().setLockupModel(classicCard.toBuilder()
                                     .setContext(classicCard.getContext().toBuilder()
@@ -3437,6 +3478,51 @@ public class FeedCardLayoutPatch {
                                 .setButtonViewModel(defaultButton))
                         .setToggledButtonViewModel(ButtonViewModelHolder.newBuilder()
                                 .setButtonViewModel(toggledButton)))
+                .build();
+    }
+
+    /**
+     * Replaces horizontal three-dot overflow icons on feed cards with vertical three dots ({@code MORE_VERT}).
+     *
+     * @return Updated card model, or {@code null} if the card already uses vertical dots or has no menu button.
+     */
+    @Nullable
+    private static LockupModel replaceHorizontalMenuButton(LockupModel card) {
+        if (!card.hasViewModel() || !card.getViewModel().hasLockupViewModel()) {
+            return null;
+        }
+        LockupViewModel lockup = card.getViewModel().getLockupViewModel();
+        if (!lockup.hasMetadata() || !lockup.getMetadata().hasLockupMetadataViewModel()) {
+            return null;
+        }
+        LockupMetadataViewModel metadata = lockup.getMetadata().getLockupMetadataViewModel();
+        if (!metadata.hasMenuButton() || !metadata.getMenuButton().hasButtonViewModel()) {
+            return null;
+        }
+        ButtonViewModel menuButton = metadata.getMenuButton().getButtonViewModel();
+        String iconName = menuButton.getIconName();
+        boolean isAlreadyVertical = "MORE_VERT".equals(iconName)
+                || (iconName != null && (iconName.contains("VERT") || iconName.contains("vert")));
+        if (isAlreadyVertical) {
+            return null;
+        }
+        if ((iconName == null || iconName.isEmpty()) && !menuButton.hasImage()) {
+            return null;
+        }
+        ButtonViewModel verticalButton = menuButton.toBuilder()
+                .setIconName("MORE_VERT")
+                .setStyle(BUTTON_STYLE_MONO)
+                .setType(BUTTON_TYPE_TEXT)
+                .setButtonSize(BUTTON_SIZE_COMPACT)
+                .clearImage()
+                .build();
+        return card.toBuilder()
+                .setViewModel(card.getViewModel().toBuilder()
+                        .setLockupViewModel(lockup.toBuilder()
+                                .setMetadata(lockup.getMetadata().toBuilder()
+                                        .setLockupMetadataViewModel(metadata.toBuilder()
+                                                .setMenuButton(metadata.getMenuButton().toBuilder()
+                                                        .setButtonViewModel(verticalButton))))))
                 .build();
     }
 

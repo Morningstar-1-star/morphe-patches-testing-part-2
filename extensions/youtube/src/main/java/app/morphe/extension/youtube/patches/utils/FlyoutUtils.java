@@ -893,6 +893,8 @@ public final class FlyoutUtils {
         if (OnTheGoPatch.isPatchIncluded()) {
             OnTheGoPatch.onFlyoutCreated();
         }
+        // Disable bouncy spring/overshoot popup window animation for a clean, steady menu open.
+        popupWindow.setAnimationStyle(0);
         flyoutPopupWindow = popupWindow;
         if (GlassMenusPatch.isPatchIncluded()) {
             GlassMenusPatch.onPopupWindow(popupWindow);
@@ -1464,7 +1466,8 @@ public final class FlyoutUtils {
             }
 
             PopupWindow popupWindow = menuInfo.popupWindow();
-            if (popupWindow != null) {
+            if (popupWindow != null && popupWindow.isShowing()) {
+                popupWindow.setAnimationStyle(0);
                 popupWindow.update();
             }
 

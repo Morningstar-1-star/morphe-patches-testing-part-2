@@ -136,6 +136,7 @@ val miniplayerPatch = patch(
             copyResources("miniplayer", ResourceGroup("drawable", "morphe_miniplayer_restore_badge.xml"))
             preferences += SwitchPreference("morphe_miniplayer_restore_session", summary = true)
         }
+        preferences += SwitchPreference("morphe_keep_playing_on_account_switch", summary = true)
         preferences += SwitchPreference("morphe_miniplayer_disable_resuming", summary = true)
         preferences += SwitchPreference("morphe_miniplayer_hide_title")
         preferences += SwitchPreference("morphe_miniplayer_swipe_up_expand", summary = true)
@@ -149,6 +150,7 @@ val miniplayerPatch = patch(
         if (!is_21_29_or_greater) {
             preferences += SwitchPreference("morphe_miniplayer_hide_overlay_buttons")
         }
+        preferences += SwitchPreference("morphe_miniplayer_top_left_play_pause", summary = true)
         if (!is_21_32_or_greater) {
             preferences += TextPreference("morphe_miniplayer_width_dip", inputType = InputType.NUMBER)
         }
@@ -724,6 +726,9 @@ val miniplayerPatch = patch(
         )
         if (!is_21_29_or_greater) {
             fingerprints += MiniplayerModernOverlayViewFingerprint to "adjustMiniplayerOpacity"
+        }
+        if (is_21_29_or_greater && !is_21_30_or_greater) {
+            fingerprints += MiniplayerModernOverlayInflationFingerprint to "bindRestoredMiniplayerOverlay"
         }
         fingerprints.forEach { (fingerprint, methodName) ->
             fingerprint.method.apply {

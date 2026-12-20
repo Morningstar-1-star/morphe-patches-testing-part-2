@@ -133,12 +133,10 @@ public class SplashAnimationPatch {
     }
 
     /**
-     * The default style, which is the Morphe glow animation if the app has the Rive animations.
+     * The default style: disabled for fast cold startup (animations remain selectable in settings).
      */
     public static SplashScreenAnimationStyle getDefaultStyle() {
-        return isRiveIncluded()
-                ? SplashScreenAnimationStyle.RIVE_GLOW_MORPHE
-                : getDefaultLottieStyle();
+        return SplashScreenAnimationStyle.DISABLED;
     }
 
     /**

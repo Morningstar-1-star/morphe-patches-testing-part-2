@@ -1000,6 +1000,23 @@ public final class OfflineVideoExporter {
     public static void mux(List<MediaExtractor> extractors, List<MediaFormat> formats,
                            ParcelFileDescriptor descriptor, int outputFormat,
                            SampleListener listener) throws IOException {
+        muxClip(extractors, formats, descriptor, outputFormat, -1L, -1L, listener);
+    }
+
+    /**
+     * Writes interleaved stream samples optionally trimmed to {@code [clipStartUs, clipEndUs]},
+     * seeking extractors cleanly to the preceding sync frame and rebasing output PTS to 0.
+     */
+    public static void muxClip(List<MediaExtractor> extractors, List<MediaFormat> formats,
+                               ParcelFileDescriptor descriptor, int outputFormat,
+                               long clipStartUs, long clipEndUs,
+                               SampleListener listener) throws IOException {
+        final boolean hasRange = clipStartUs >= 0L && clipEndUs > clipStartUs;
+        if (hasRange) {
+            for (MediaExtractor ex : extractors) {
+                ex.seekTo(clipStartUs, MediaExtractor.SEEK_TO_PREVIOUS_SYNC);
+            }
+        }
         MediaMuxer muxer = new MediaMuxer(descriptor.getFileDescriptor(), outputFormat);
         try {
             final int count = extractors.size();
@@ -1011,14 +1028,18 @@ public final class OfflineVideoExporter {
 
             ByteBuffer buffer = ByteBuffer.allocate(SAMPLE_BUFFER_SIZE);
             MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
+            long originUs = -1L;
+            int writtenSamples = 0;
             while (true) {
                 int next = -1;
                 long nextTime = Long.MAX_VALUE;
                 for (int i = 0; i < count; i++) {
                     final long time = extractors.get(i).getSampleTime();
                     if (time >= 0 && time < nextTime) {
-                        next = i;
-                        nextTime = time;
+                        if (!hasRange || time <= clipEndUs) {
+                            next = i;
+                            nextTime = time;
+                        }
                     }
                 }
                 if (next < 0) {
@@ -1030,13 +1051,21 @@ public final class OfflineVideoExporter {
                 if (size < 0) {
                     break;
                 }
+                if (originUs < 0L) {
+                    originUs = nextTime;
+                }
+                long outTimeUs = hasRange ? Math.max(0L, nextTime - originUs) : nextTime;
                 final boolean keyFrame = (extractor.getSampleFlags() & MediaExtractor.SAMPLE_FLAG_SYNC) != 0;
-                info.set(0, size, nextTime, keyFrame ? MediaCodec.BUFFER_FLAG_KEY_FRAME : 0);
+                info.set(0, size, outTimeUs, keyFrame ? MediaCodec.BUFFER_FLAG_KEY_FRAME : 0);
                 muxer.writeSampleData(tracks[next], buffer, info);
+                writtenSamples++;
                 extractor.advance();
                 listener.onSample();
             }
 
+            if (writtenSamples == 0) {
+                throw new IOException("No media samples found in selected clip range");
+            }
             muxer.stop();
         } finally {
             muxer.release();
@@ -1045,7 +1074,8 @@ public final class OfflineVideoExporter {
 
     private static void copy(MediaDataSource source, ParcelFileDescriptor descriptor,
                              ExportNotification notification) throws IOException {
-        try (OutputStream output = new FileOutputStream(descriptor.getFileDescriptor())) {
+        try (ParcelFileDescriptor dup = ParcelFileDescriptor.dup(descriptor.getFileDescriptor());
+             OutputStream output = new ParcelFileDescriptor.AutoCloseOutputStream(dup)) {
             byte[] buffer = new byte[COPY_BUFFER_SIZE];
             long position = 0;
             int read;
@@ -1055,6 +1085,59 @@ public final class OfflineVideoExporter {
                 notification.showProgress();
             }
         }
+    }
+
+    /**
+     * Public wrapper around {@link OutputFile} for writing and finalizing downloaded/muxed media
+     * into the user's export folder or {@code Download/Morphe videos}.
+     */
+    public static final class ExportHandle {
+        private final OutputFile outputFile;
+
+        private ExportHandle(OutputFile outputFile) {
+            this.outputFile = outputFile;
+        }
+
+        public ParcelFileDescriptor getDescriptor() {
+            return outputFile.descriptor();
+        }
+
+        @Nullable
+        public String getUriString() {
+            Uri uri = outputFile.uri();
+            if (uri != null) {
+                return uri.toString();
+            }
+            File file = outputFile.file();
+            return file != null ? Uri.fromFile(file).toString() : null;
+        }
+
+        public String getLocation() {
+            return outputFile.location();
+        }
+
+        public String finish() throws IOException {
+            return outputFile.finish();
+        }
+
+        public void deleteQuietly() {
+            try {
+                outputFile.delete();
+            } catch (Exception ignored) {
+            }
+        }
+    }
+
+    /**
+     * Creates an export destination file in the configured export folder or {@code Download/Morphe videos}.
+     */
+    public static ExportHandle createExportHandle(@Nullable String subfolder, String title,
+                                                  String extension, String mimeType) throws IOException {
+        String safeTitle = getFileName(title == null || title.isBlank() ? "video" : title);
+        if (safeTitle.isEmpty()) {
+            safeTitle = "video";
+        }
+        return new ExportHandle(OutputFile.create(subfolder, safeTitle, extension, mimeType));
     }
 
     /**

@@ -23,7 +23,6 @@ import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.RectF;
 import android.graphics.Typeface;
-import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
 import android.text.TextUtils;
@@ -52,9 +51,7 @@ import java.util.Set;
 import java.util.function.Consumer;
 
 import app.morphe.extension.shared.Logger;
-import app.morphe.extension.shared.Utils;
 import app.morphe.extension.shared.theme.ThemeUtils;
-import app.morphe.extension.shared.ui.CustomDialog;
 import app.morphe.extension.shared.ui.Dim;
 import app.morphe.extension.shared.ui.SheetBottomDialog;
 import app.morphe.extension.youtube.patches.LocalQueuePatch;
@@ -89,6 +86,7 @@ public final class LocalQueueSheet {
     private static final int REVEAL_COLOR = 0xFFD93025;
     private static final long SETTLE_MILLISECONDS = 160;
     private static final long SHIFT_MILLISECONDS = 120;
+    private static final int DIALOG_ANIMATION_DURATION_MILLISECONDS = 300;
     private static final long EQUALIZER_CYCLE_MILLISECONDS = 900;
     /**
      * Rows that load a thumbnail before the list is laid out.
@@ -102,8 +100,8 @@ public final class LocalQueueSheet {
     private final Context context;
     private final int backgroundColor = ThemeUtils.getDialogBackgroundColor();
     private final int foregroundColor = ThemeUtils.getAppForegroundColor();
-    private final int mutedColor = ThemeUtils.getDialogSecondaryTextColor();
-    private final int placeholderColor = ThemeUtils.getDialogFaintColor();
+    private final int mutedColor = withAlpha(foregroundColor, 0.62f);
+    private final int placeholderColor = withAlpha(foregroundColor, 0.12f);
 
     private SheetBottomDialog.SlideDialog dialog;
     private ScrollView scrollView;
@@ -134,17 +132,17 @@ public final class LocalQueueSheet {
     }
 
     private void show() {
-        LinearLayout mainLayout = SheetBottomDialog.createMainLayout(context);
+        SheetBottomDialog.DraggableLinearLayout mainLayout = SheetBottomDialog.createMainLayout(context, null);
 
         LinearLayout header = new LinearLayout(context);
         header.setOrientation(LinearLayout.HORIZONTAL);
         header.setGravity(Gravity.CENTER_VERTICAL);
-        header.setPadding(Dim.dp16, Dim.dp8, Dim.dp16, Dim.dp8);
+        header.setPadding(Dim.dp20, Dim.dp8, Dim.dp12, Dim.dp4);
 
         TextView title = new TextView(context);
         title.setText(str("morphe_queue_title"));
         title.setTextColor(foregroundColor);
-        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18);
+        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 20);
         title.setTypeface(title.getTypeface(), Typeface.BOLD);
         header.addView(title);
 
@@ -158,17 +156,36 @@ public final class LocalQueueSheet {
 
         header.addView(new View(context), new LinearLayout.LayoutParams(0, 1, 1));
 
-        clearButton = CustomDialog.createButton(context, str("morphe_clear_all"), LocalQueuePatch::clear);
+        TextView historyButton = new TextView(context);
+        historyButton.setText(str("morphe_local_queue_history_button"));
+        historyButton.setTextColor(foregroundColor);
+        historyButton.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        historyButton.setTypeface(historyButton.getTypeface(), Typeface.BOLD);
+        historyButton.setPadding(Dim.dp10, Dim.dp10, Dim.dp10, Dim.dp10);
+        historyButton.setBackground(createRipple(Color.TRANSPARENT, Dim.dp(18)));
+        historyButton.setOnClickListener(v -> showHistorySheet());
+        header.addView(historyButton);
+
+        clearButton = new TextView(context);
+        clearButton.setText(str("morphe_clear_all"));
+        clearButton.setTextColor(foregroundColor);
+        clearButton.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        clearButton.setTypeface(clearButton.getTypeface(), Typeface.BOLD);
+        clearButton.setPadding(Dim.dp12, Dim.dp10, Dim.dp12, Dim.dp10);
+        clearButton.setBackground(createRipple(Color.TRANSPARENT, Dim.dp(18)));
+        clearButton.setOnClickListener(v -> LocalQueuePatch.clear());
         header.addView(clearButton);
         mainLayout.addView(header);
 
+        scrollView = SheetBottomDialog.createCappedScrollView(context);
         list = new LinearLayout(context);
         list.setOrientation(LinearLayout.VERTICAL);
         list.setPadding(0, 0, 0, Dim.dp12);
-        scrollView = SheetBottomDialog.addScrollableContent(mainLayout, list);
+        scrollView.addView(list);
         scrollView.setOnScrollChangeListener((v, x, y, oldX, oldY) -> loadVisibleRows());
+        mainLayout.addView(scrollView);
 
-        dialog = SheetBottomDialog.createSlideDialog(context, mainLayout);
+        dialog = SheetBottomDialog.createSlideDialog(context, mainLayout, DIALOG_ANIMATION_DURATION_MILLISECONDS);
         render();
 
         LocalQueuePatch.setListeners(changeListener, metadataListener);
@@ -180,6 +197,121 @@ public final class LocalQueueSheet {
             drag = null;
         });
         dialog.show();
+    }
+
+    private void showHistorySheet() {
+        List<LocalQueuePatch.QueueSnapshot> history = LocalQueuePatch.getHistorySnapshots();
+        SheetBottomDialog.DraggableLinearLayout root = SheetBottomDialog.createMainLayout(context, null);
+
+        LinearLayout header = new LinearLayout(context);
+        header.setOrientation(LinearLayout.HORIZONTAL);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        header.setPadding(Dim.dp20, Dim.dp12, Dim.dp16, Dim.dp8);
+        TextView title = new TextView(context);
+        title.setText(str("morphe_local_queue_history_title"));
+        title.setTextColor(foregroundColor);
+        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18);
+        title.setTypeface(Typeface.DEFAULT_BOLD);
+        header.addView(title);
+        root.addView(header);
+
+        ScrollView historyScroll = SheetBottomDialog.createCappedScrollView(context);
+        LinearLayout body = new LinearLayout(context);
+        body.setOrientation(LinearLayout.VERTICAL);
+        body.setPadding(Dim.dp16, Dim.dp4, Dim.dp16, Dim.dp16);
+
+        SheetBottomDialog.SlideDialog historyDialog =
+                SheetBottomDialog.createSlideDialog(context, root, DIALOG_ANIMATION_DURATION_MILLISECONDS);
+
+        if (history.isEmpty()) {
+            TextView empty = new TextView(context);
+            empty.setText(str("morphe_local_queue_history_empty"));
+            empty.setTextColor(mutedColor);
+            empty.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+            empty.setPadding(Dim.dp4, Dim.dp16, Dim.dp4, Dim.dp16);
+            body.addView(empty);
+        } else {
+            for (int idx = 0; idx < history.size(); idx++) {
+                final int snapIndex = idx;
+                LocalQueuePatch.QueueSnapshot snap = history.get(idx);
+
+                LinearLayout card = new LinearLayout(context);
+                card.setOrientation(LinearLayout.VERTICAL);
+                card.setPadding(Dim.dp12, Dim.dp10, Dim.dp12, Dim.dp10);
+                GradientDrawable bg = new GradientDrawable();
+                bg.setColor(withAlpha(foregroundColor, 0.08f));
+                bg.setCornerRadius(Dim.dp12);
+                card.setBackground(bg);
+
+                TextView cardTitle = new TextView(context);
+                cardTitle.setText(snap.label + " • " + snap.items.size() + " videos");
+                cardTitle.setTextColor(foregroundColor);
+                cardTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f);
+                cardTitle.setTypeface(Typeface.DEFAULT_BOLD);
+                card.addView(cardTitle);
+
+                StringBuilder preview = new StringBuilder();
+                int limit = Math.min(3, snap.items.size());
+                for (int j = 0; j < limit; j++) {
+                    LocalQueuePatch.Item item = snap.items.get(j);
+                    if (j > 0) preview.append("\n");
+                    preview.append("• ").append(item.title != null && !item.title.isEmpty() ? item.title : item.videoId);
+                }
+                if (snap.items.size() > 3) {
+                    preview.append("\n+").append(snap.items.size() - 3).append(" more");
+                }
+                TextView previewText = new TextView(context);
+                previewText.setText(preview.toString());
+                previewText.setTextColor(mutedColor);
+                previewText.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
+                previewText.setPadding(0, Dim.dp4, 0, Dim.dp8);
+                card.addView(previewText);
+
+                LinearLayout actions = new LinearLayout(context);
+                actions.setOrientation(LinearLayout.HORIZONTAL);
+                TextView restoreBtn = new TextView(context);
+                restoreBtn.setText(str("morphe_local_queue_history_restore"));
+                restoreBtn.setTextColor(foregroundColor);
+                restoreBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+                restoreBtn.setTypeface(Typeface.DEFAULT_BOLD);
+                restoreBtn.setPadding(Dim.dp10, Dim.dp6, Dim.dp10, Dim.dp6);
+                restoreBtn.setBackground(createRipple(withAlpha(foregroundColor, 0.12f), Dim.dp8));
+                restoreBtn.setOnClickListener(v -> {
+                    historyDialog.dismiss();
+                    LocalQueuePatch.restoreHistorySnapshot(snapIndex, false);
+                });
+                actions.addView(restoreBtn);
+
+                TextView playBtn = new TextView(context);
+                playBtn.setText(str("morphe_local_queue_history_play_all"));
+                playBtn.setTextColor(foregroundColor);
+                playBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+                playBtn.setTypeface(Typeface.DEFAULT_BOLD);
+                playBtn.setPadding(Dim.dp10, Dim.dp6, Dim.dp10, Dim.dp6);
+                playBtn.setBackground(createRipple(withAlpha(foregroundColor, 0.12f), Dim.dp8));
+                playBtn.setOnClickListener(v -> {
+                    historyDialog.dismiss();
+                    if (dialog != null && dialog.isShowing()) {
+                        dialog.dismiss();
+                    }
+                    LocalQueuePatch.restoreHistorySnapshot(snapIndex, true);
+                });
+                LinearLayout.LayoutParams playLp = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                playLp.setMarginStart(Dim.dp8);
+                actions.addView(playBtn, playLp);
+
+                card.addView(actions);
+                LinearLayout.LayoutParams cardLp = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                cardLp.bottomMargin = Dim.dp8;
+                body.addView(card, cardLp);
+            }
+        }
+
+        historyScroll.addView(body);
+        root.addView(historyScroll);
+        historyDialog.show();
     }
 
     private void requestRender() {
@@ -324,7 +456,7 @@ public final class LocalQueueSheet {
         foreground.setOrientation(LinearLayout.HORIZONTAL);
         foreground.setGravity(Gravity.CENTER_VERTICAL);
         foreground.setPadding(Dim.dp16, Dim.dp8, Dim.dp4, Dim.dp8);
-        foreground.setBackground(createRipple(rowColor));
+        foreground.setBackground(createRipple(rowColor, 0));
         root.addView(foreground, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
@@ -408,9 +540,19 @@ public final class LocalQueueSheet {
 
         foreground.setOnClickListener(v -> {
             dialog.dismiss();
-            LocalQueuePatch.play(row.videoId);
+            if (row.item != null) {
+                LocalQueuePatch.playByInstance(row.item.instanceId);
+            } else {
+                LocalQueuePatch.play(row.videoId);
+            }
         });
-        root.configure(foreground, reveal, () -> LocalQueuePatch.remove(row.videoId));
+        root.configure(foreground, reveal, () -> {
+            if (row.item != null) {
+                LocalQueuePatch.removeByInstance(row.item.instanceId);
+            } else {
+                LocalQueuePatch.remove(row.videoId);
+            }
+        });
 
         return row;
     }
@@ -659,7 +801,13 @@ public final class LocalQueueSheet {
                             drag = null;
                         }
                         if (target != origin) {
-                            LocalQueuePatch.moveTo(session.row.videoId, rows.get(target).videoId);
+                            LocalQueuePatch.Item moved = session.row.item;
+                            LocalQueuePatch.Item dest = rows.get(target).item;
+                            if (moved != null && dest != null) {
+                                LocalQueuePatch.moveToInstance(moved.instanceId, dest.instanceId);
+                            } else {
+                                LocalQueuePatch.moveTo(session.row.videoId, rows.get(target).videoId);
+                            }
                             renderPending = true;
                         }
                         endInteraction();
@@ -960,9 +1108,15 @@ public final class LocalQueueSheet {
         return before;
     }
 
-    private RippleDrawable createRipple(int color) {
-        return new RippleDrawable(ColorStateList.valueOf(
-                Utils.withAlpha(foregroundColor, 0x29)), new ColorDrawable(color), null);
+    private RippleDrawable createRipple(int color, int radius) {
+        GradientDrawable content = new GradientDrawable();
+        content.setColor(color);
+        content.setCornerRadius(radius);
+        return new RippleDrawable(ColorStateList.valueOf(withAlpha(foregroundColor, 0.16f)), content, null);
+    }
+
+    private static int withAlpha(int color, float alpha) {
+        return Color.argb(Math.round(255 * alpha), Color.red(color), Color.green(color), Color.blue(color));
     }
 
     private static int blend(int base, int over) {

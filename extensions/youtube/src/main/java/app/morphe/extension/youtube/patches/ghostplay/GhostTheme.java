@@ -15,7 +15,6 @@ import android.graphics.drawable.GradientDrawable;
 import android.provider.Settings;
 import android.view.View;
 import android.view.animation.DecelerateInterpolator;
-import android.view.animation.OvershootInterpolator;
 
 import androidx.annotation.Nullable;
 
@@ -62,20 +61,12 @@ public final class GhostTheme {
         if (view == null || !areAnimationsEnabled(view.getContext())) return;
         view.animate().cancel();
         if (active) {
-            ObjectAnimator floatY = ObjectAnimator.ofFloat(view, View.TRANSLATION_Y, 0f, -Dim.dp(5), Dim.dp(1), 0f);
-            floatY.setDuration(420L);
-            floatY.setInterpolator(new OvershootInterpolator(1.4f));
-
-            ObjectAnimator wiggle = ObjectAnimator.ofFloat(view, View.ROTATION, 0f, -12f, 10f, -4f, 0f);
-            wiggle.setDuration(420L);
-
-            ObjectAnimator popX = ObjectAnimator.ofFloat(view, View.SCALE_X, 0.88f, 1.12f, 1.0f);
-            ObjectAnimator popY = ObjectAnimator.ofFloat(view, View.SCALE_Y, 0.88f, 1.12f, 1.0f);
-            popX.setDuration(320L);
-            popY.setDuration(320L);
+            ObjectAnimator fade = ObjectAnimator.ofFloat(view, View.ALPHA, 0.65f, 1.0f);
+            fade.setDuration(160L);
+            fade.setInterpolator(new DecelerateInterpolator());
 
             AnimatorSet set = new AnimatorSet();
-            set.playTogether(floatY, wiggle, popX, popY);
+            set.playTogether(fade);
             set.start();
         } else {
             ObjectAnimator shake = ObjectAnimator.ofFloat(view, View.ROTATION, 0f, -7f, 5f, 0f);

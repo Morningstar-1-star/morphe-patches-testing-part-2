@@ -136,4 +136,23 @@ public class TimedCommentsTest {
                 .put("continuationEndpoint", new JSONObject()
                         .put("continuationCommand", new JSONObject().put("token", token))));
     }
+
+    @Test
+    public void filtersPunctuationNoiseButPreservesGenuineShortComments() {
+        List<NiconicoComment> cleanList = TimedComments.parseComment(
+                "noisy", "0:10 . 0:20 , 0:30 / 0:40 wow", LENGTH_MS);
+        assertEquals(1, cleanList.size());
+        assertEquals("wow", cleanList.get(0).text());
+
+        assertTrue(TimedComments.isMeaninglessPunctuationOrNoise("."));
+        assertTrue(TimedComments.isMeaninglessPunctuationOrNoise(","));
+        assertTrue(TimedComments.isMeaninglessPunctuationOrNoise(" / \\ . "));
+        assertTrue(TimedComments.isMeaninglessPunctuationOrNoise("---"));
+
+        // Legitimate short reactions must be preserved.
+        assertEquals("?", TimedComments.parseComment("q", "1:00 ?", LENGTH_MS).get(0).text());
+        assertEquals("!", TimedComments.parseComment("ex", "1:00 !", LENGTH_MS).get(0).text());
+        assertEquals("ww", TimedComments.parseComment("w", "1:00 ww", LENGTH_MS).get(0).text());
+        assertEquals("草", TimedComments.parseComment("kusa", "1:00 草", LENGTH_MS).get(0).text());
+    }
 }

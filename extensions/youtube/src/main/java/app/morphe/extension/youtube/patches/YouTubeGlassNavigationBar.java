@@ -12,6 +12,7 @@ import android.graphics.Paint;
 import android.graphics.Rect;
 import android.graphics.RectF;
 import android.graphics.drawable.Drawable;
+import android.os.Build;
 import android.text.Layout;
 import android.view.View;
 import android.view.ViewGroup;
@@ -33,7 +34,9 @@ import app.morphe.extension.shared.ResourceUtils;
 import app.morphe.extension.shared.Utils;
 import app.morphe.extension.shared.settings.Setting;
 import app.morphe.extension.shared.settings.preference.SeekBarPreference;
+import app.morphe.extension.shared.theme.ThemeUtils;
 import app.morphe.extension.shared.ui.Dim;
+import app.morphe.extension.shared.ui.glass.GlassBackdrop;
 import app.morphe.extension.shared.ui.glass.GlassCapsuleDrawable;
 import app.morphe.extension.shared.ui.glass.GlassNavigationBarLayout;
 import app.morphe.extension.youtube.ambientlight.ShortsAmbientColors;
@@ -60,7 +63,7 @@ public final class YouTubeGlassNavigationBar {
     /**
      * The opaque style wins if both are turned on.
      */
-    private static final boolean ENABLED = Settings.NAVIGATION_BAR_GLASS.get()
+    private static final boolean ENABLED = (Settings.NAVIGATION_BAR_GLASS.get() || Settings.NAVIGATION_BAR_LIQUID_GLASS.get())
             && Settings.NAVIGATION_BAR_STYLE.get() != NavigationBarStyle.OPAQUE
             && !Settings.HIDE_NAVIGATION_BAR.get()
             && PIVOT_BAR != 0;
@@ -553,6 +556,7 @@ public final class YouTubeGlassNavigationBar {
 
         CapsuleHost capsuleHost = new CapsuleHost(pivotBar);
         GlassCapsuleDrawable glass = new GlassCapsuleDrawable(pivotBar, capsuleHost, OPACITY_SCALE, false, getRimScale());
+        glass.setLiquidGlass(Settings.NAVIGATION_BAR_LIQUID_GLASS.get());
         currentDrawable = new WeakReference<>(glass);
 
         // The height the app gives the bar, without the room below the buttons.
@@ -611,6 +615,7 @@ public final class YouTubeGlassNavigationBar {
                             });
                         }
                     }
+                    glass.setLiquidGlass(Settings.NAVIGATION_BAR_LIQUID_GLASS.get());
                     glass.updateStyle();
 
                     // Without system navigation buttons, the app never sets the room below the buttons,
@@ -731,6 +736,8 @@ public final class YouTubeGlassNavigationBar {
         private static final int MAX_MARGIN_BOTTOM = Dim.dp4;
 
         private final View host;
+        @Nullable
+        private GlassBackdrop fallbackBackdrop;
 
         /**
          * The room between the top of the bar and the top of the capsule, if the capsule is lower than the
@@ -740,6 +747,9 @@ public final class YouTubeGlassNavigationBar {
 
         CapsuleHost(View host) {
             this.host = host;
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                fallbackBackdrop = new GlassBackdrop("LiquidNavBar", Dim.dp(22));
+            }
         }
 
         @Override
@@ -788,11 +798,33 @@ public final class YouTubeGlassNavigationBar {
             return ShortsPlayerState.isOpen();
         }
 
-        @Override
         public void drawDarkPlayerBar(Canvas canvas, Rect bounds, int color) {
             canvas.drawColor(color);
             // The glow of the colors of the Short, when Shorts ambient mode is on.
             ShortsAmbientColors.drawBarGlow(host, canvas, bounds);
+        }
+
+        @Override
+        public void drawBackdrop(Canvas canvas) {
+            if (!Settings.NAVIGATION_BAR_LIQUID_GLASS.get()
+                    || fallbackBackdrop == null
+                    || Build.VERSION.SDK_INT < Build.VERSION_CODES.S
+                    || !canvas.isHardwareAccelerated()
+                    || GlassBackdrop.isRecording()) {
+                return;
+            }
+            try {
+                List<View> sources = GlassBackdrop.findBackdropSources(host);
+                if (sources.isEmpty()) {
+                    return;
+                }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    float radius = host.getHeight() * CORNER_RADIUS_FRACTION;
+                    fallbackBackdrop.setLiquidRefraction(true, radius, radius, Utils.isDarkModeEnabled());
+                }
+                fallbackBackdrop.drawCached(canvas, host, sources, ThemeUtils.getAppBackgroundColor());
+            } catch (Throwable ignored) {
+            }
         }
 
         @Override

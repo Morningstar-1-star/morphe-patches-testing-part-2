@@ -1515,5 +1515,36 @@
         <item>YOUTUBE_MORPHE</item>
         <item>AUTHOR</item>
         <item>TITLE</item>
+    <string-array name="morphe_watched_hide_home_threshold_entries">
+        <item>80%</item>
+        <item>90%</item>
+        <item>100%</item>
+    </string-array>
+    <string-array name="morphe_watched_hide_home_threshold_entry_values" translatable="false">
+        <item>80</item>
+        <item>90</item>
+        <item>100</item>
+    </string-array>
+
+    <string-array name="morphe_watched_cleanup_threshold_entries">
+        <item>80%</item>
+        <item>90%</item>
+        <item>100%</item>
+    </string-array>
+    <string-array name="morphe_watched_cleanup_threshold_entry_values" translatable="false">
+        <item>80</item>
+        <item>90</item>
+        <item>100</item>
+    </string-array>
+
+    <string-array name="morphe_voice_control_mode_entries">
+        <item>@string/morphe_voice_control_mode_wake_word</item>
+        <item>@string/morphe_voice_control_mode_direct</item>
+        <item>@string/morphe_voice_control_mode_single</item>
+    </string-array>
+    <string-array name="morphe_voice_control_mode_entry_values" translatable="false">
+        <item>WAKE_WORD</item>
+        <item>DIRECT</item>
+        <item>SINGLE</item>
     </string-array>
 </resources>

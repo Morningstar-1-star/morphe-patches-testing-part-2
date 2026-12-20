@@ -41,10 +41,14 @@ public class WatchLaterPlaylistPreference extends Preference {
         }
 
         PlaylistPatch.showPlaylistPicker(getContext(), WATCH_LATER_PLAYLIST_ID, (id, title) -> {
-            if (WATCH_LATER_PLAYLIST_ID.equals(id)) {
+            String cleanId = id == null ? "" : id.trim();
+            if (cleanId.startsWith("VL") && cleanId.length() > 2) {
+                cleanId = cleanId.substring(2);
+            }
+            if (cleanId.isEmpty() || WATCH_LATER_PLAYLIST_ID.equals(cleanId)) {
                 Settings.SAVE_TO_WATCH_LATER_REDIRECT_PLAYLIST_ID.resetToDefault();
             } else {
-                Settings.SAVE_TO_WATCH_LATER_REDIRECT_PLAYLIST_ID.save(id);
+                Settings.SAVE_TO_WATCH_LATER_REDIRECT_PLAYLIST_ID.save(cleanId);
             }
             Settings.SAVE_TO_WATCH_LATER_REDIRECT_PLAYLIST_TITLE.save(title);
             setSummary(title);

@@ -8,6 +8,8 @@
 package app.morphe.extension.shared.patches.glassmenus;
 
 import android.app.Activity;
+import android.content.Context;
+import android.content.ContextWrapper;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.ColorFilter;
@@ -29,7 +31,9 @@ import androidx.annotation.Nullable;
 import androidx.annotation.RequiresApi;
 
 import app.morphe.extension.shared.Utils;
+import app.morphe.extension.shared.settings.SharedYouTubeSettings;
 import app.morphe.extension.shared.theme.ThemeUtils;
+import app.morphe.extension.shared.ui.Dim;
 import app.morphe.extension.shared.ui.glass.GlassBackdrop;
 
 /**
@@ -70,7 +74,16 @@ final class AppBackdropDrawable extends Drawable {
 
     private void setRenderEffect() {
         if (blurRadius > 0) {
-            node.setRenderEffect(RenderEffect.createBlurEffect(blurRadius, blurRadius, Shader.TileMode.CLAMP));
+            Rect b = getBounds();
+            final float cornerPx = Dim.dp(16);
+            node.setRenderEffect(GlassBackdrop.createFrostedChain(
+                    blurRadius,
+                    SharedYouTubeSettings.GLASS_MENUS_LIQUID.get(),
+                    b.width(),
+                    b.height(),
+                    cornerPx,
+                    cornerPx,
+                    Utils.isDarkModeEnabled()));
         }
     }
 
@@ -102,12 +115,16 @@ final class AppBackdropDrawable extends Drawable {
 
     @Nullable
     private static View windowBehind(View menu) {
-        Activity activity = Utils.findActivity(menu.getContext());
-        if (activity == null) return null;
-
-        View decor = activity.getWindow().peekDecorView();
-        // A menu in the window of the activity would draw itself into its own background.
-        return decor != menu.getRootView() ? decor : null;
+        Context context = menu.getContext();
+        while (context instanceof ContextWrapper wrapper) {
+            if (context instanceof Activity activity) {
+                View decor = activity.getWindow().peekDecorView();
+                // A menu in the window of the activity would draw itself into its own background.
+                return decor != menu.getRootView() ? decor : null;
+            }
+            context = wrapper.getBaseContext();
+        }
+        return null;
     }
 
     /**
