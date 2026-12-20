@@ -7,6 +7,7 @@
 
 package app.morphe.extension.youtube.patches.utils.requests;
 
+import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 
 import org.json.JSONException;

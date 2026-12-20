@@ -84,8 +84,7 @@ public final class CommentRepliesSheet {
         this.context = context;
         this.entries = CommentRepliesInbox.getEntries();
 
-        SheetBottomDialog.DraggableLinearLayout mainLayout =
-                SheetBottomDialog.createMainLayout(context, null);
+        LinearLayout mainLayout = SheetBottomDialog.createMainLayout(context);
         mainLayout.setPadding(Dim.dp12, Dim.dp8, Dim.dp12, Dim.dp12);
 
         // Handle pill
@@ -183,7 +182,7 @@ public final class CommentRepliesSheet {
 
         updateEmptyState();
 
-        dialog = SheetBottomDialog.createSlideDialog(context, mainLayout, DIALOG_ANIM_MS);
+        dialog = SheetBottomDialog.createSlideDialog(context, mainLayout);
         dialogHolder[0] = dialog;
     }
 

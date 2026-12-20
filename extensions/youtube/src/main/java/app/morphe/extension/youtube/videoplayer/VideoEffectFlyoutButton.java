@@ -109,7 +109,7 @@ public class VideoEffectFlyoutButton {
                 NightModeOverlay::refreshAll));
 
         card.addView(SheetBottomDialog.createSliderRow(
-                context, str("morphe_night_mode_intensity_title"), Settings.NIGHT_MODE_INTENSITY, fg,
+                context, str("morphe_night_mode_intensity_title"), Settings.NIGHT_MODE_INTENSITY,
                 val -> {
                     Settings.NIGHT_MODE_INTENSITY.save(val);
                     NightModeOverlay.refreshAll();
@@ -119,7 +119,7 @@ public class VideoEffectFlyoutButton {
                 NightModeOverlay::refreshAll));
 
         card.addView(SheetBottomDialog.createSliderRow(
-                context, str("morphe_night_mode_warmth_title"), Settings.NIGHT_MODE_WARMTH, fg,
+                context, str("morphe_night_mode_warmth_title"), Settings.NIGHT_MODE_WARMTH,
                 val -> {
                     Settings.NIGHT_MODE_WARMTH.save(val);
                     NightModeOverlay.refreshAll();

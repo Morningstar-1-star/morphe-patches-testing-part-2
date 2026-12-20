@@ -125,7 +125,7 @@ public final class CommentTagsSheet {
         this.onApplyPanelFilter = onApplyPanelFilter;
         this.snapshot = CommentTagsIndex.getInstance().snapshot(videoId, MAX_TOP_WORDS);
 
-        SheetBottomDialog.DraggableLinearLayout mainLayout = SheetBottomDialog.createMainLayout(context, null);
+        LinearLayout mainLayout = SheetBottomDialog.createMainLayout(context);
         mainLayout.setPadding(Dim.dp12, Dim.dp8, Dim.dp12, Dim.dp12);
 
         // Top drag handle pill
@@ -277,7 +277,7 @@ public final class CommentTagsSheet {
         };
         CommentTagsIndex.getInstance().addListener(syncListener);
 
-        dialog = SheetBottomDialog.createSlideDialog(context, mainLayout, DIALOG_ANIM_MS);
+        dialog = SheetBottomDialog.createSlideDialog(context, mainLayout);
         if (owner != null) {
             dialog.setOwnerActivity(owner);
             Application.ActivityLifecycleCallbacks lifecycle = new Application.ActivityLifecycleCallbacks() {

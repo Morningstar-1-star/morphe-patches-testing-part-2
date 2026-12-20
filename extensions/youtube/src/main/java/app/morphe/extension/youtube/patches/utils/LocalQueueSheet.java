@@ -132,7 +132,7 @@ public final class LocalQueueSheet {
     }
 
     private void show() {
-        SheetBottomDialog.DraggableLinearLayout mainLayout = SheetBottomDialog.createMainLayout(context, null);
+        LinearLayout mainLayout = SheetBottomDialog.createMainLayout(context);
 
         LinearLayout header = new LinearLayout(context);
         header.setOrientation(LinearLayout.HORIZONTAL);
@@ -177,7 +177,7 @@ public final class LocalQueueSheet {
         header.addView(clearButton);
         mainLayout.addView(header);
 
-        scrollView = SheetBottomDialog.createCappedScrollView(context);
+        scrollView = SheetBottomDialog.createCappedScrollView(context, 65);
         list = new LinearLayout(context);
         list.setOrientation(LinearLayout.VERTICAL);
         list.setPadding(0, 0, 0, Dim.dp12);
@@ -185,7 +185,7 @@ public final class LocalQueueSheet {
         scrollView.setOnScrollChangeListener((v, x, y, oldX, oldY) -> loadVisibleRows());
         mainLayout.addView(scrollView);
 
-        dialog = SheetBottomDialog.createSlideDialog(context, mainLayout, DIALOG_ANIMATION_DURATION_MILLISECONDS);
+        dialog = SheetBottomDialog.createSlideDialog(context, mainLayout);
         render();
 
         LocalQueuePatch.setListeners(changeListener, metadataListener);
@@ -201,7 +201,7 @@ public final class LocalQueueSheet {
 
     private void showHistorySheet() {
         List<LocalQueuePatch.QueueSnapshot> history = LocalQueuePatch.getHistorySnapshots();
-        SheetBottomDialog.DraggableLinearLayout root = SheetBottomDialog.createMainLayout(context, null);
+        LinearLayout root = SheetBottomDialog.createMainLayout(context);
 
         LinearLayout header = new LinearLayout(context);
         header.setOrientation(LinearLayout.HORIZONTAL);
@@ -215,13 +215,13 @@ public final class LocalQueueSheet {
         header.addView(title);
         root.addView(header);
 
-        ScrollView historyScroll = SheetBottomDialog.createCappedScrollView(context);
+        ScrollView historyScroll = SheetBottomDialog.createCappedScrollView(context, 65);
         LinearLayout body = new LinearLayout(context);
         body.setOrientation(LinearLayout.VERTICAL);
         body.setPadding(Dim.dp16, Dim.dp4, Dim.dp16, Dim.dp16);
 
         SheetBottomDialog.SlideDialog historyDialog =
-                SheetBottomDialog.createSlideDialog(context, root, DIALOG_ANIMATION_DURATION_MILLISECONDS);
+                SheetBottomDialog.createSlideDialog(context, root);
 
         if (history.isEmpty()) {
             TextView empty = new TextView(context);

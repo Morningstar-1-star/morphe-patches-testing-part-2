@@ -556,7 +556,6 @@ public final class YouTubeGlassNavigationBar {
 
         CapsuleHost capsuleHost = new CapsuleHost(pivotBar);
         GlassCapsuleDrawable glass = new GlassCapsuleDrawable(pivotBar, capsuleHost, OPACITY_SCALE, false, getRimScale());
-        glass.setLiquidGlass(Settings.NAVIGATION_BAR_LIQUID_GLASS.get());
         currentDrawable = new WeakReference<>(glass);
 
         // The height the app gives the bar, without the room below the buttons.
@@ -615,7 +614,6 @@ public final class YouTubeGlassNavigationBar {
                             });
                         }
                     }
-                    glass.setLiquidGlass(Settings.NAVIGATION_BAR_LIQUID_GLASS.get());
                     glass.updateStyle();
 
                     // Without system navigation buttons, the app never sets the room below the buttons,
